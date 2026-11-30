@@ -614,7 +614,7 @@ use `debug` before changing code.
 
 # Follow-up: resume on the medium, not the link
 
-Tasks 3 and 8 put `resume` on `AccountLinkProvider` (`/notifications resume discord-dm`). Because the
+Tasks 3 and 8 put `resume` on `AccountLinkProvider` (`/notifications link discord resume`). Because the
 `discord` link provider exists only when `embedded` is in `link-providers`, a DiscordSRV-only server could
 pause a user with no way back. The spec's section 3 now hangs `resume` off `NotificationSink`. These tasks
 move it there. `AccountLinkProvider#resume` never shipped (it only exists in `1.6.0-SNAPSHOT`), so removing
