@@ -140,8 +140,8 @@ public final class NotificationsCommand {
 
     /**
      * The {@code link} subtree: {@code /notifications link} lists what can be linked,
-     * {@code /notifications link <provider>} starts a link, and {@code … <provider> status} describes
-     * the current one. Removal is the sibling {@code /notifications unlink <provider>}, not a child
+     * {@code /notifications link <provider>} starts a link, {@code … <provider> status} describes
+     * the current one, and {@code … <provider> resume} re-enables delivery the provider paused. Removal is the sibling {@code /notifications unlink <provider>}, not a child
      * here — link and unlink are opposite operations and read as peers.
      *
      * <p>The provider is an <em>argument</em>, not one literal per registered provider, because this node
@@ -166,7 +166,10 @@ public final class NotificationsCommand {
                                 AccountLinkDispatcher.Action.BEGIN))
                         .then(Commands.literal("status")
                                 .executes(context -> linkAction(messages, context, dispatcher, asyncExecutor,
-                                        AccountLinkDispatcher.Action.STATUS))));
+                                        AccountLinkDispatcher.Action.STATUS)))
+                        .then(Commands.literal("resume")
+                                .executes(context -> linkAction(messages, context, dispatcher, asyncExecutor,
+                                        AccountLinkDispatcher.Action.RESUME))));
     }
 
     /** {@code /notifications unlink <provider>} — a sibling of {@code link}, not a child of it. */

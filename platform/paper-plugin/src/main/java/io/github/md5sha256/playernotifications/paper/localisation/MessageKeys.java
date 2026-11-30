@@ -116,6 +116,7 @@ public final class MessageKeys {
     public static final String LINK_HEADER = "link.header";
     public static final String LINK_ENTRY = "link.entry";
     public static final String LINK_UNAVAILABLE = "link.unavailable";
+    public static final String LINK_RESUME_UNSUPPORTED = "link.resume-unsupported";
 
     // preferences
     public static final String PREFERENCES_SAVED = "preferences.saved";
