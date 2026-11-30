@@ -133,9 +133,11 @@ default @NotNull Optional<Component> resume(@NotNull UUID playerUuid) { return O
 `status` (same `…command.link` permission, same async dispatch), and the message key
 `link.resume-unsupported` (with `<name>`) for an empty result.
 
-**Adapter:** `DiscordAccountLinkProvider.resume` → `DiscordLinkFlow.resume(UUID)`. It resolves the
-Discord id through the **chain** (`ChainedDiscordAccountProvider`), not the embedded store, so a player
-linked only through DiscordSRV can resume too. Replies (hardcoded, as all module text is):
+**Adapter:** `DiscordAccountLinkProvider.resume` → `DiscordDmPauseControl.resume(UUID)`, a new class
+rather than more methods on `DiscordLinkFlow`: pausing is about delivery, not linking, and the flow's
+constructor and tests stay untouched. It resolves the Discord id through the **chain**
+(`ChainedDiscordAccountProvider`), not the embedded store, so a player linked only through DiscordSRV can
+resume too. Replies (hardcoded, as all module text is):
 
 - Not linked → "Your account is not linked to Discord."
 - Not paused → "Discord DMs are already on."
@@ -144,13 +146,16 @@ linked only through DiscordSRV can resume too. Replies (hardcoded, as all module
 
 **Telling the player** (otherwise a pause is invisible):
 
-- `status` appends a line when the linked account is paused, naming `/notifications link discord resume`.
+- `status` appends `DiscordDmPauseControl.pausedNotice` when the linked account is paused, naming
+  `/notifications link discord resume`.
 - When the sink pauses a user and that player is online, `pausedCallback` schedules one chat line on the
   main thread: "The bot couldn't DM your Discord account, so Discord DMs are paused. Fix it, then run
   /notifications link discord resume."
 - `DiscordDmPauseJoinListener` (a Bukkit listener registered by the module and unregistered in
   `shutdown`): on join, off the main thread, if the player resolves to a paused Discord id, the same line
   is sent once. The player can stop it by resuming, or by unlinking.
+- Both chat reminders exist only when the `discord` link provider is registered (`embedded` in
+  `link-providers`): elsewhere they would name a command that is not there, so a pause is only logged.
 
 ### 4. Mail send cooldown (host)
 
@@ -163,7 +168,9 @@ void setCooldown(@NotNull Duration cooldown);        // applied on /notification
 ```
 
 - `settings.yml`: `mail-send-cooldown-seconds`, default `15`. `0` disables it; a negative value falls back
-  to the default.
+  to the default. A boxed, nullable `Long`: a key missing from an older `settings.yml` reaches a primitive
+  as `0`, which here would silently mean "no cooldown", so an absent key must be distinguishable from an
+  explicit `0`.
 - Checked **after** `MailRecipients.resolve` succeeds, and **before** the mail is stored, so a typo does
   not cost the sender their cooldown, and a refused send stores nothing and sends no notice.
 - `MailSender.SERVER_SENDER` (console) is exempt.
@@ -191,16 +198,16 @@ dm-limit-per-recipient-per-hour: 30
 dm-limit-global-per-minute: 120
 ```
 
-`dm-failure-limit` of `0` is valid (the first failure pauses); a negative value falls back to `2`. All are
-plain `long`/`int` `@Setting`s, so no `@Required`, defaulted in the compact constructor like
-`delivery-timeout-seconds`.
+`dm-failure-limit` of `0` is valid (the first failure pauses); an absent or negative value falls back to
+`2`. It is a nullable `Integer` for the same reason as `mail-send-cooldown-seconds`: an absent key must not
+read as `0`. The three budget limits are plain `int`s, non-positive → default in the compact constructor,
+like `delivery-timeout-seconds`.
 
 ## Files touched
 
-- **adapter:** `DiscordDmSink`, `DiscordSettings`,
-  `DiscordLinkFlow`, `DiscordAccountLinkProvider`, `DiscordModule`, `discord.yml`,
+- **adapter:** `DiscordDmSink`, `DiscordSettings`, `DiscordAccountLinkProvider`, `DiscordModule`, `discord.yml`,
   `schema/DiscordSchemaMigrator` (V2 step); new `DiscordDmFailureStore`, `DatabaseDiscordDmFailureStore`,
-  `DmFailureState`, `DiscordDmBudget`, `DiscordDmPauseJoinListener`, `schema/DiscordDmFailureMapper`,
+  `DmFailureState`, `DiscordDmBudget`, `DiscordDmPauseControl`, `DiscordDmPauseJoinListener`, `schema/DiscordDmFailureMapper`,
   `schema/MariaDiscordDmFailureMapper`, `sql/discord/V2__discord_dm_failure.sql`.
 - **api:** `AccountLinkProvider` (`resume` default).
 - **host:** `AccountLinkDispatcher`, `NotificationsCommand`, `MailCommand`, `PluginSettings`,
@@ -226,7 +233,8 @@ plain `long`/`int` `@Setting`s, so no `@Required`, defaulted in the compact cons
   budget refusal → `UNREACHABLE` without a send; a throwing store → `UNREACHABLE` without a send.
 - `DatabaseDiscordDmFailureStoreTest` (Testcontainers): upsert counting, pause exactly past the limit,
   reset, `resume` leaving the count at the limit; and the migrator applying V2 over an existing V1.
-- `DiscordLinkFlowTest`: the `resume` replies, resolution through the chain, the paused line in `status`.
+- `DiscordDmPauseControlTest`: the `resume` replies, resolution through the chain, `pausedNotice`;
+  `DiscordAccountLinkProviderTest`: the paused line in `status`.
 - `DiscordSettingsTest`: defaults and fallbacks for the four keys.
 - Host: `MailCooldownTest` (hermetic clock: allow, refuse with remaining time, `0` disables, reload
   shortens), `AccountLinkDispatcherTest` (`RESUME`, empty → unsupported message), `PluginSettings` test
