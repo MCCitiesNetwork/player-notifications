@@ -97,7 +97,7 @@ class DiscordDmSinkTest {
 
     private DiscordDmSink sink(DiscordAccountProvider accounts, DiscordMessenger messenger, DiscordDmBudget budget) {
         return new DiscordDmSink(accounts, FACTORY, messenger, this.failures, budget, FAILURE_LIMIT,
-                this.paused::add, LOGGER);
+                new DiscordDmPauseControl(accounts, this.failures, FAILURE_LIMIT, LOGGER), this.paused::add, LOGGER);
     }
 
     @Test
@@ -185,8 +185,10 @@ class DiscordDmSinkTest {
     @Test
     void deliveryOnTheMainThreadIsRefusedAsUnreachable() {
         RecordingMessenger messenger = RecordingMessenger.returning(DeliveryResult.DELIVERED);
-        DiscordDmSink sink = new DiscordDmSink(new FixedProvider(Optional.of(1L)), FACTORY, messenger,
-                this.failures, roomyBudget(), FAILURE_LIMIT, this.paused::add, LOGGER, () -> true);
+        DiscordAccountProvider accounts = new FixedProvider(Optional.of(1L));
+        DiscordDmSink sink = new DiscordDmSink(accounts, FACTORY, messenger, this.failures, roomyBudget(),
+                FAILURE_LIMIT, new DiscordDmPauseControl(accounts, this.failures, FAILURE_LIMIT, LOGGER),
+                this.paused::add, LOGGER, () -> true);
 
         Assertions.assertEquals(DeliveryResult.UNREACHABLE, sink.deliver(NOTIFICATION, PLAYER));
         Assertions.assertEquals(0, messenger.calls, "the sink must not block the main thread");
@@ -272,5 +274,16 @@ class DiscordDmSinkTest {
         Assertions.assertEquals(DeliveryResult.UNREACHABLE,
                 sink(linked(4242L), messenger).deliver(NOTIFICATION, PLAYER));
         Assertions.assertEquals(0, messenger.calls, "sending blind is what this exists to stop");
+    }
+
+    @Test
+    void theMediumResumesAPausedUser() {
+        this.failures.put(4242L, new DmFailureState(3, true));
+
+        Optional<Component> reply = sink(linked(4242L), RecordingMessenger.returning(DeliveryResult.DELIVERED))
+                .resume(PLAYER);
+
+        Assertions.assertTrue(reply.isPresent(), "the Discord DM medium supports resume");
+        Assertions.assertFalse(this.failures.state(4242L).paused());
     }
 }

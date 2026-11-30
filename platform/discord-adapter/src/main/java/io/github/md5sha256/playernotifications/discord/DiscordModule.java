@@ -146,22 +146,18 @@ public final class DiscordModule implements PluginModule<PlayerNotificationsPlug
         DiscordDmBudget dmBudget = new DiscordDmBudget(settings.dmLimitPerRecipientPerMinute(),
                 settings.dmLimitPerRecipientPerHour(), settings.dmLimitGlobalPerMinute(), Clock.systemUTC());
 
-        // A paused player is told in chat only where the resume command exists: elsewhere the reminder would
-        // name a command that is not there, so the sink's own log line is all there is.
-        Consumer<UUID> onPaused = playerUuid -> {
-        };
-        if (this.linkProviderRegistered) {
-            onPaused = playerUuid -> Bukkit.getScheduler().runTask(plugin, () -> {
-                Player player = Bukkit.getPlayer(playerUuid);
-                if (player != null) {
-                    player.sendMessage(DiscordDmPauseControl.pausedMessage());
-                }
-            });
-            this.pauseJoinListener = new DiscordDmPauseJoinListener(dmPauses, asyncExecutor, logger);
-            plugin.getServer().getPluginManager().registerEvents(this.pauseJoinListener, plugin);
-        }
+        // The reminders name /notifications resume discord-dm, which exists wherever this sink is
+        // registered — whatever link-providers says — so they are registered unconditionally.
+        Consumer<UUID> onPaused = playerUuid -> Bukkit.getScheduler().runTask(plugin, () -> {
+            Player player = Bukkit.getPlayer(playerUuid);
+            if (player != null) {
+                player.sendMessage(DiscordDmPauseControl.pausedMessage());
+            }
+        });
+        this.pauseJoinListener = new DiscordDmPauseJoinListener(dmPauses, asyncExecutor, logger);
+        plugin.getServer().getPluginManager().registerEvents(this.pauseJoinListener, plugin);
         plugin.sinkRegistry().registerSink(new DiscordDmSink(accounts, factory, messenger, dmFailures, dmBudget,
-                settings.resolvedDmFailureLimit(), onPaused, logger));
+                settings.resolvedDmFailureLimit(), dmPauses, onPaused, logger));
         logger.info("Discord adapter registered for medium '" + DiscordMedia.DM
                 + "' (format: " + settings.resolvedMessageFormat() + ")");
     }

@@ -2,7 +2,7 @@
 --
 -- A row records how many DMs in a row Discord refused as undeliverable (CANNOT_SEND_TO_USER or
 -- UNKNOWN_USER) and, once that count passes the configured limit, when DMs to that user were paused.
--- Paused users are never contacted again until the player runs /notifications link discord resume.
+-- Paused users are never contacted again until the player runs /notifications resume discord-dm.
 -- This exists because a bot that keeps failing to DM people is what Discord quarantines as a spammer.
 --
 -- Keyed by discordId, not playerUuid: Discord is the party refusing, so relinking the same Discord account

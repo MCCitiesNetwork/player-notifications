@@ -114,4 +114,10 @@ class DiscordDmPauseControlTest {
 
         Assertions.assertEquals(Optional.empty(), this.control.pausedNotice(PLAYER));
     }
+
+    @Test
+    @DisplayName("the resume command named in every reminder is the medium's")
+    void resumeCommandIsTheMediums() {
+        Assertions.assertEquals("/notifications resume discord-dm", DiscordDmPauseControl.RESUME_COMMAND);
+    }
 }

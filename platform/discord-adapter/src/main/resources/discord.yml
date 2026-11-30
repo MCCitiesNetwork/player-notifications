@@ -65,7 +65,7 @@ commands-enabled: true
 # How many DMs in a row to one Discord user may fail as undeliverable (DMs closed, bot blocked, no shared
 # server, account deleted) before the bot stops DMing that user. Discord treats a bot that keeps failing
 # to DM people as a spammer, so after this many the user is paused until the player runs
-# /notifications link discord resume in game. Only those permanent refusals count: a timeout, an outage or
+# /notifications resume discord-dm in game. Only those permanent refusals count: a timeout, an outage or
 # rate limiting does not. Default 2, so the third failure pauses. 0 pauses on the first failure.
 dm-failure-limit: 2
 

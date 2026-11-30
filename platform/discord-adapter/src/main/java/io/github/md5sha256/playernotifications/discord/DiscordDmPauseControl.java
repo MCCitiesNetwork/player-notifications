@@ -10,8 +10,8 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * The player's side of a DM pause: lifting it with {@code /notifications link discord resume}, and the
- * line that tells them it is in force.
+ * The player's side of a DM pause: lifting it with {@code /notifications resume discord-dm}, through
+ * {@link DiscordDmSink#resume}, and the line that tells them it is in force.
  *
  * <p>Separate from {@link DiscordLinkFlow} because pausing is about delivery, not linking. It resolves the
  * Discord id through the whole link chain rather than the embedded store alone, so a player linked only
@@ -23,7 +23,7 @@ import java.util.logging.Logger;
 public final class DiscordDmPauseControl {
 
     /** The command that lifts a pause, named in every reply that mentions one. */
-    public static final String RESUME_COMMAND = DiscordLinkFlow.LINK_COMMAND + " resume";
+    public static final String RESUME_COMMAND = "/notifications resume " + DiscordMedia.DM;
 
     private final DiscordAccountProvider accounts;
     private final DiscordDmFailureStore failures;
@@ -43,7 +43,7 @@ public final class DiscordDmPauseControl {
     }
 
     /**
-     * The reply to {@code /notifications link discord resume}. Lifts a pause, leaving one failure of slack,
+     * The reply to {@code /notifications resume discord-dm}. Lifts a pause, leaving one failure of slack,
      * so that a player who resumes without fixing anything costs the bot one more failed DM, not three.
      */
     public @NotNull Component resume(@NotNull UUID playerUuid) {

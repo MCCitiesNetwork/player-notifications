@@ -16,7 +16,7 @@ import java.util.logging.Logger;
  *
  * <p>Without it a pause is invisible: notifications set to Discord simply stop arriving. It holds no
  * logic of its own — {@link DiscordDmPauseControl#pausedNotice} decides — because a Bukkit listener cannot
- * be exercised without a server. Registered only where {@code /notifications link discord resume} exists.
+ * be exercised without a server.
  */
 public final class DiscordDmPauseJoinListener implements Listener {
 

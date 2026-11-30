@@ -4,14 +4,13 @@ import io.github.md5sha256.playernotifications.api.link.AccountLinkProvider;
 import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.Optional;
 import java.util.UUID;
 
 /**
  * Surfaces this module's account linking to the host as {@code /notifications link discord}.
  *
- * <p>A thin delegate over {@link DiscordLinkFlow} — and, for {@code resume} and the paused line in
- * {@code status}, over {@link DiscordDmPauseControl} — for the same reason the module's former root command
+ * <p>A thin delegate over {@link DiscordLinkFlow} — and, for the paused line in {@code status}, over
+ * {@link DiscordDmPauseControl} — for the same reason the module's former root command
  * was: every decision and every message lives in those, which are unit tested, and this class has nothing
  * left to get wrong.
  *
@@ -49,10 +48,5 @@ public final class DiscordAccountLinkProvider implements AccountLinkProvider {
     @Override
     public @NotNull Component unlink(@NotNull UUID playerUuid) {
         return this.flow.unlink(playerUuid);
-    }
-
-    @Override
-    public @NotNull Optional<Component> resume(@NotNull UUID playerUuid) {
-        return Optional.of(this.pauses.resume(playerUuid));
     }
 }

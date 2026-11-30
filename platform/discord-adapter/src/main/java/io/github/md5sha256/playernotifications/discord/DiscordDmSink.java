@@ -37,7 +37,7 @@ import java.util.logging.Logger;
  *     <li>Each {@code UNSUPPORTED} from the messenger — Discord's permanent "cannot send to this user" or
  *     "unknown user" — is counted in the {@link DiscordDmFailureStore}. Once a user's consecutive count
  *     exceeds the limit they are <em>paused</em>: answered {@code UNSUPPORTED} with no Discord request,
- *     until the player runs {@code /notifications link discord resume}. Transient failures are not
+ *     until the player runs {@code /notifications resume discord-dm}, which is {@link #resume}. Transient failures are not
  *     counted: they say nothing about the user, and counting them would pause everyone during an outage.
  *     A delivered DM resets the count.</li>
  *     <li>Every send spends from a {@link DiscordDmBudget}; an exhausted budget is {@code UNREACHABLE}.</li>
@@ -53,12 +53,14 @@ public final class DiscordDmSink implements NotificationSink {
     private final DiscordDmFailureStore failures;
     private final DiscordDmBudget budget;
     private final int failureLimit;
+    private final DiscordDmPauseControl pauses;
     private final Consumer<UUID> pausedCallback;
     private final Logger logger;
     private final BooleanSupplier mainThreadCheck;
 
     /**
      * @param failureLimit   undeliverable DMs in a row allowed before a user is paused
+     * @param pauses         answers {@link #resume}, the player's way to lift a pause this sink imposed
      * @param pausedCallback told the player whose Discord account this sink has just paused, once per
      *                       pause, on the delivery thread
      */
@@ -69,9 +71,10 @@ public final class DiscordDmSink implements NotificationSink {
             @NotNull DiscordDmFailureStore failures,
             @NotNull DiscordDmBudget budget,
             int failureLimit,
+            @NotNull DiscordDmPauseControl pauses,
             @NotNull Consumer<UUID> pausedCallback,
             @NotNull Logger logger) {
-        this(accounts, factory, messenger, failures, budget, failureLimit, pausedCallback, logger,
+        this(accounts, factory, messenger, failures, budget, failureLimit, pauses, pausedCallback, logger,
                 DiscordDmSink::isServerMainThread);
     }
 
@@ -83,6 +86,7 @@ public final class DiscordDmSink implements NotificationSink {
             @NotNull DiscordDmFailureStore failures,
             @NotNull DiscordDmBudget budget,
             int failureLimit,
+            @NotNull DiscordDmPauseControl pauses,
             @NotNull Consumer<UUID> pausedCallback,
             @NotNull Logger logger,
             @NotNull BooleanSupplier mainThreadCheck) {
@@ -92,6 +96,7 @@ public final class DiscordDmSink implements NotificationSink {
         this.failures = failures;
         this.budget = budget;
         this.failureLimit = failureLimit;
+        this.pauses = pauses;
         this.pausedCallback = pausedCallback;
         this.logger = logger;
         this.mainThreadCheck = mainThreadCheck;
@@ -106,6 +111,15 @@ public final class DiscordDmSink implements NotificationSink {
     public @NotNull Component displayName() {
         // The interface default would title-case "discord-dm" into "Discord Dm".
         return Component.text("Discord DM");
+    }
+
+    /**
+     * Lifts a pause on the player's Discord account: {@code /notifications resume discord-dm}. Always
+     * supported here, since this medium can pause; {@link DiscordDmPauseControl} words the reply.
+     */
+    @Override
+    public @NotNull Optional<Component> resume(@NotNull UUID playerUuid) {
+        return Optional.of(this.pauses.resume(playerUuid));
     }
 
     @Override
