@@ -190,14 +190,15 @@ public final class DiscordDmSink implements NotificationSink {
                     "Could not record an undeliverable Discord DM to " + target, exception);
             return;
         }
-        // Paused now means paused by this call: had the user been paused already, delivery would have
-        // returned before sending.
+        // Paused now almost always means paused by this call: had the user been paused already, delivery
+        // would have returned before sending. Two failures to one user racing on different threads can
+        // both see it and announce the pause twice; a duplicate chat line was judged not worth a lock.
         if (!after.paused()) {
             return;
         }
         this.logger.info("Discord user " + discordId + " (" + target + ") could not be DMed "
                 + after.consecutiveFailures() + " times in a row; DMs to them are paused until "
-                + DiscordLinkFlow.LINK_COMMAND + " resume");
+                + DiscordDmPauseControl.RESUME_COMMAND);
         try {
             this.pausedCallback.accept(target);
         } catch (RuntimeException exception) {
