@@ -132,7 +132,12 @@ public final class DiscordModule implements PluginModule<PlayerNotificationsPlug
         DiscordMessenger messenger =
                 new JdaDiscordMessenger(this.bot, settings.deliveryTimeoutSeconds(), logger);
 
-        plugin.sinkRegistry().registerSink(new DiscordDmSink(accounts, factory, messenger, logger));
+        DiscordDmFailureStore dmFailures = new DatabaseDiscordDmFailureStore(plugin.database(), Clock.systemUTC());
+        DiscordDmBudget dmBudget = new DiscordDmBudget(settings.dmLimitPerRecipientPerMinute(),
+                settings.dmLimitPerRecipientPerHour(), settings.dmLimitGlobalPerMinute(), Clock.systemUTC());
+        plugin.sinkRegistry().registerSink(new DiscordDmSink(accounts, factory, messenger, dmFailures, dmBudget,
+                settings.resolvedDmFailureLimit(), playerUuid -> {
+                }, logger));
         logger.info("Discord adapter registered for medium '" + DiscordMedia.DM
                 + "' (format: " + settings.resolvedMessageFormat() + ")");
     }

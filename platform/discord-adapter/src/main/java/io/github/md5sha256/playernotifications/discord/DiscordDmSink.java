@@ -13,6 +13,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -28,21 +29,50 @@ import java.util.logging.Logger;
  * <p>Result mapping: no linked account is {@link DeliveryResult#UNSUPPORTED} — the exact case
  * {@code UNSUPPORTED}'s javadoc names — while anything transient is {@link DeliveryResult#UNREACHABLE}
  * so the notification survives to the next delivery pass.
+ *
+ * <p><strong>Spam protection.</strong> Discord quarantines a bot that keeps failing to DM people, and a
+ * delivery pass dispatches each unseen notification separately, so one unreachable user used to cost a
+ * failed DM per unread notification on every join. So:
+ * <ul>
+ *     <li>Each {@code UNSUPPORTED} from the messenger — Discord's permanent "cannot send to this user" or
+ *     "unknown user" — is counted in the {@link DiscordDmFailureStore}. Once a user's consecutive count
+ *     exceeds the limit they are <em>paused</em>: answered {@code UNSUPPORTED} with no Discord request,
+ *     until the player runs {@code /notifications link discord resume}. Transient failures are not
+ *     counted: they say nothing about the user, and counting them would pause everyone during an outage.
+ *     A delivered DM resets the count.</li>
+ *     <li>Every send spends from a {@link DiscordDmBudget}; an exhausted budget is {@code UNREACHABLE}.</li>
+ *     <li>The store failing before a send means <em>no send</em> (fail closed): sending blind is exactly
+ *     what this exists to stop.</li>
+ * </ul>
  */
 public final class DiscordDmSink implements NotificationSink {
 
     private final DiscordAccountProvider accounts;
     private final DiscordMessageFactory factory;
     private final DiscordMessenger messenger;
+    private final DiscordDmFailureStore failures;
+    private final DiscordDmBudget budget;
+    private final int failureLimit;
+    private final Consumer<UUID> pausedCallback;
     private final Logger logger;
     private final BooleanSupplier mainThreadCheck;
 
+    /**
+     * @param failureLimit   undeliverable DMs in a row allowed before a user is paused
+     * @param pausedCallback told the player whose Discord account this sink has just paused, once per
+     *                       pause, on the delivery thread
+     */
     public DiscordDmSink(
             @NotNull DiscordAccountProvider accounts,
             @NotNull DiscordMessageFactory factory,
             @NotNull DiscordMessenger messenger,
+            @NotNull DiscordDmFailureStore failures,
+            @NotNull DiscordDmBudget budget,
+            int failureLimit,
+            @NotNull Consumer<UUID> pausedCallback,
             @NotNull Logger logger) {
-        this(accounts, factory, messenger, logger, DiscordDmSink::isServerMainThread);
+        this(accounts, factory, messenger, failures, budget, failureLimit, pausedCallback, logger,
+                DiscordDmSink::isServerMainThread);
     }
 
     /** Visible for testing: lets a test drive the main-thread guard without a running server. */
@@ -50,11 +80,19 @@ public final class DiscordDmSink implements NotificationSink {
             @NotNull DiscordAccountProvider accounts,
             @NotNull DiscordMessageFactory factory,
             @NotNull DiscordMessenger messenger,
+            @NotNull DiscordDmFailureStore failures,
+            @NotNull DiscordDmBudget budget,
+            int failureLimit,
+            @NotNull Consumer<UUID> pausedCallback,
             @NotNull Logger logger,
             @NotNull BooleanSupplier mainThreadCheck) {
         this.accounts = accounts;
         this.factory = factory;
         this.messenger = messenger;
+        this.failures = failures;
+        this.budget = budget;
+        this.failureLimit = failureLimit;
+        this.pausedCallback = pausedCallback;
         this.logger = logger;
         this.mainThreadCheck = mainThreadCheck;
     }
@@ -96,14 +134,75 @@ public final class DiscordDmSink implements NotificationSink {
             return DeliveryResult.UNSUPPORTED;
         }
 
-        MessageCreateData message = withMailNoticeButton(this.factory.create(notification), notification);
+        long id = discordId.get();
+
+        DmFailureState state;
         try {
-            return this.messenger.send(discordId.get(), message);
+            state = this.failures.state(id);
+        } catch (RuntimeException exception) {
+            this.logger.log(Level.WARNING, "Could not read the Discord DM failure record for " + target
+                    + "; not sending rather than risk DMing a user Discord refuses", exception);
+            return DeliveryResult.UNREACHABLE;
+        }
+        if (state.paused()) {
+            this.logger.fine(() -> "Discord DMs to " + target + " are paused; not sending");
+            return DeliveryResult.UNSUPPORTED;
+        }
+        if (!this.budget.tryAcquire(id)) {
+            this.logger.fine(() -> "Discord DM budget exhausted for " + target + "; deferring");
+            return DeliveryResult.UNREACHABLE;
+        }
+
+        MessageCreateData message = withMailNoticeButton(this.factory.create(notification), notification);
+        DeliveryResult result;
+        try {
+            result = this.messenger.send(id, message);
         } catch (RuntimeException exception) {
             // Never propagate: RenderingProcessor's fan-out must reach the other media.
             this.logger.log(Level.WARNING,
                     "Failed to send a Discord DM to " + target, exception);
             return DeliveryResult.UNREACHABLE;
+        }
+
+        if (result == DeliveryResult.DELIVERED && state.consecutiveFailures() > 0) {
+            resetQuietly(id, target);
+        } else if (result == DeliveryResult.UNSUPPORTED) {
+            recordFailure(id, target);
+        }
+        return result;
+    }
+
+    private void resetQuietly(long discordId, @NotNull UUID target) {
+        try {
+            this.failures.reset(discordId);
+        } catch (RuntimeException exception) {
+            this.logger.log(Level.WARNING,
+                    "Delivered a Discord DM to " + target + " but could not clear its failure count", exception);
+        }
+    }
+
+    private void recordFailure(long discordId, @NotNull UUID target) {
+        DmFailureState after;
+        try {
+            after = this.failures.recordFailure(discordId, this.failureLimit);
+        } catch (RuntimeException exception) {
+            this.logger.log(Level.WARNING,
+                    "Could not record an undeliverable Discord DM to " + target, exception);
+            return;
+        }
+        // Paused now means paused by this call: had the user been paused already, delivery would have
+        // returned before sending.
+        if (!after.paused()) {
+            return;
+        }
+        this.logger.info("Discord user " + discordId + " (" + target + ") could not be DMed "
+                + after.consecutiveFailures() + " times in a row; DMs to them are paused until "
+                + DiscordLinkFlow.LINK_COMMAND + " resume");
+        try {
+            this.pausedCallback.accept(target);
+        } catch (RuntimeException exception) {
+            this.logger.log(Level.WARNING,
+                    "Failed to tell " + target + " their Discord DMs were paused", exception);
         }
     }
 
