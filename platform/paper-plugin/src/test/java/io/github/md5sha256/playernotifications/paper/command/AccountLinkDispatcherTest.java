@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.logging.Logger;
 
@@ -58,13 +57,6 @@ class AccountLinkDispatcherTest {
             this.calls.add("unlink");
             this.lastPlayer = playerUuid;
             return Component.text("unlink reply");
-        }
-
-        @Override
-        public @NotNull Optional<Component> resume(@NotNull UUID playerUuid) {
-            this.calls.add("resume");
-            this.lastPlayer = playerUuid;
-            return Optional.of(Component.text("resume reply"));
         }
     }
 
@@ -116,10 +108,8 @@ class AccountLinkDispatcherTest {
                 plain(dispatcher.dispatch("discord", PLAYER, AccountLinkDispatcher.Action.STATUS)));
         Assertions.assertEquals("unlink reply",
                 plain(dispatcher.dispatch("discord", PLAYER, AccountLinkDispatcher.Action.UNLINK)));
-        Assertions.assertEquals("resume reply",
-                plain(dispatcher.dispatch("discord", PLAYER, AccountLinkDispatcher.Action.RESUME)));
 
-        Assertions.assertEquals(List.of("begin", "status", "unlink", "resume"), discord.calls);
+        Assertions.assertEquals(List.of("begin", "status", "unlink"), discord.calls);
         Assertions.assertEquals(PLAYER, discord.lastPlayer);
     }
 
@@ -213,38 +203,5 @@ class AccountLinkDispatcherTest {
 
         Assertions.assertTrue(reply.contains("Accounts you can link:"), reply);
         Assertions.assertTrue(reply.contains("/notifications link discord"), reply);
-    }
-
-    @Test
-    @DisplayName("a provider that does not support resume gets the unsupported message")
-    void resumeUnsupportedIsExplained() {
-        // Implements only the three original methods, as every provider written before resume existed does.
-        AccountLinkProvider minimal = new AccountLinkProvider() {
-            @Override
-            public @NotNull String providerKey() {
-                return "telegram";
-            }
-
-            @Override
-            public @NotNull Component begin(@NotNull UUID playerUuid) {
-                return Component.empty();
-            }
-
-            @Override
-            public @NotNull Component status(@NotNull UUID playerUuid) {
-                return Component.empty();
-            }
-
-            @Override
-            public @NotNull Component unlink(@NotNull UUID playerUuid) {
-                return Component.empty();
-            }
-        };
-
-        String reply = plain(dispatcherWith(minimal)
-                .dispatch("telegram", PLAYER, AccountLinkDispatcher.Action.RESUME));
-
-        Assertions.assertTrue(reply.contains("Telegram"), reply);
-        Assertions.assertTrue(reply.contains("nothing to resume"), reply);
     }
 }

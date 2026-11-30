@@ -27,12 +27,11 @@ import java.util.logging.Logger;
  */
 public final class AccountLinkDispatcher {
 
-    /** The things a player can ask of a provider, mirroring {@link AccountLinkProvider}. */
+    /** The three things a player can ask of a provider, mirroring {@link AccountLinkProvider}. */
     public enum Action {
         BEGIN,
         STATUS,
-        UNLINK,
-        RESUME
+        UNLINK
     }
 
     private final MessageContainer messages;
@@ -94,10 +93,6 @@ public final class AccountLinkDispatcher {
             case BEGIN -> provider.get()::begin;
             case STATUS -> provider.get()::status;
             case UNLINK -> provider.get()::unlink;
-            // Empty means the provider never pauses anything, so the host words the reply itself.
-            case RESUME -> uuid -> provider.get().resume(uuid).orElseGet(() -> this.messages.messageFor(
-                    MessageKeys.LINK_RESUME_UNSUPPORTED,
-                    MessageContainer.markup("name", provider.get().displayName())));
         };
         try {
             return method.apply(playerUuid);

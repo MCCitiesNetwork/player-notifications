@@ -110,14 +110,4 @@ class DiscordAccountLinkProviderTest {
 
         Assertions.assertFalse(plain(this.provider.status(PLAYER)).contains(DiscordDmPauseControl.RESUME_COMMAND));
     }
-
-    @Test
-    @DisplayName("resume is the medium's, not the link provider's")
-    void linkProviderDoesNotOfferResume() {
-        this.store.link(PLAYER, 12345L);
-        this.failures.put(12345L, new DmFailureState(3, true));
-
-        Assertions.assertTrue(this.provider.resume(PLAYER).isEmpty());
-        Assertions.assertTrue(this.failures.state(12345L).paused());
-    }
 }

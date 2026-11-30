@@ -216,8 +216,6 @@ link:
   entry: ' <#00A8FF><b>»</b></#00A8FF> <gold><name></gold><gray> — run </gray><white>/notifications link <key></white>'
   # <name>
   unavailable: '<prefix> <gold><name></gold> <yellow>linking is not available on this server.</yellow>'
-  # /notifications link <provider> resume, for a provider that never pauses delivery. <name>
-  resume-unsupported: '<prefix> <gold><name></gold> <yellow>has nothing to resume.</yellow>'
 
 preferences:
   # The replies from the preference screens' Apply and Discard, and from /notifications mute|unmute.

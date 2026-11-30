@@ -3,7 +3,6 @@ package io.github.md5sha256.playernotifications.api.link;
 import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -52,20 +51,6 @@ public interface AccountLinkProvider {
 
     /** Removes the player's link, if any. */
     @NotNull Component unlink(@NotNull UUID playerUuid);
-
-    /**
-     * Re-enables delivery to the player's linked account after this provider paused it — the reply to
-     * {@code /notifications link <provider> resume}. A provider pauses delivery when the external service
-     * keeps refusing it: the Discord adapter, for one, stops DMing a user its bot repeatedly cannot reach,
-     * since a bot that keeps trying is flagged as a spammer.
-     *
-     * <p>Defaults to empty, meaning this provider never pauses anything and so has nothing to resume; the
-     * host then replies with a generic message. A default rather than an abstract method so that providers
-     * written before it existed compile and run unchanged.
-     */
-    default @NotNull Optional<Component> resume(@NotNull UUID playerUuid) {
-        return Optional.empty();
-    }
 
     /**
      * Title-cases a provider key: {@code '-'} and {@code '_'} separate words, each word is capitalized,
