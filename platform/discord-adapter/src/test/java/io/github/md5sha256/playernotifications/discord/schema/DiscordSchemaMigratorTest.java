@@ -15,15 +15,37 @@ import java.util.List;
 class DiscordSchemaMigratorTest extends AbstractDiscordDatabaseTest {
 
     @Test
-    @DisplayName("a fresh database gets the table and a recorded V1")
+    @DisplayName("a fresh database gets every table and the whole chain recorded")
     void migratesAFreshDatabase() throws Exception {
         String schema = freshSchema();
         try (Database database = databaseFor(schema)) {
             DiscordSchemaMigrator.migrate(database, LOGGER);
 
             Assertions.assertTrue(tableExists(schema, "DiscordAccountLink"));
-            Assertions.assertEquals(List.of(1), appliedVersions(schema));
+            Assertions.assertTrue(tableExists(schema, "DiscordDmFailure"));
+            Assertions.assertEquals(chainVersions(), appliedVersions(schema));
         }
+    }
+
+    @Test
+    @DisplayName("a database at V1 is upgraded to V2 without touching its links")
+    void upgradesFromV1() throws Exception {
+        String schema = freshSchema();
+        try (Database database = databaseFor(schema)) {
+            DiscordSchemaMigrator.migrate(database,
+                    DiscordSchemaMigrator.defaultMigrations().subList(0, 1), LOGGER);
+            execute(schema, "INSERT INTO DiscordAccountLink VALUES (UNHEX(REPEAT('ab', 16)), 42, NOW())");
+
+            DiscordSchemaMigrator.migrate(database, LOGGER);
+
+            Assertions.assertEquals(List.of(1, 2), appliedVersions(schema));
+            Assertions.assertTrue(tableExists(schema, "DiscordDmFailure"));
+        }
+    }
+
+    /** This module's own chain, so assertions follow it as migrations are added. */
+    private static List<Integer> chainVersions() {
+        return DiscordSchemaMigrator.defaultMigrations().stream().map(DiscordMigrationStep::version).toList();
     }
 
     @Test
@@ -34,9 +56,9 @@ class DiscordSchemaMigratorTest extends AbstractDiscordDatabaseTest {
             DiscordSchemaMigrator.migrate(database, LOGGER);
             DiscordSchemaMigrator.migrate(database, LOGGER);
 
-            // Re-inserting version 1 would fail on the primary key long before this assertion, so this
+            // Re-inserting an applied version would fail on the primary key long before this assertion, so this
             // guards the "already applied" skip itself.
-            Assertions.assertEquals(List.of(1), appliedVersions(schema));
+            Assertions.assertEquals(chainVersions(), appliedVersions(schema));
         }
     }
 
@@ -70,7 +92,7 @@ class DiscordSchemaMigratorTest extends AbstractDiscordDatabaseTest {
             // Two separate tables, two chains, both legitimately starting at 1 with no collision. Core's
             // expectation is derived from its own chain rather than hardcoded, so this asserts the
             // independence property itself and not core's current length.
-            Assertions.assertEquals(List.of(1), appliedVersions(schema));
+            Assertions.assertEquals(chainVersions(), appliedVersions(schema));
             Assertions.assertEquals(coreVersions(), coreAppliedVersions(schema));
         }
     }
@@ -83,7 +105,7 @@ class DiscordSchemaMigratorTest extends AbstractDiscordDatabaseTest {
             DiscordSchemaMigrator.migrate(database, LOGGER);
             database.initializeSchema(Path.of("sql/migrations"));
 
-            Assertions.assertEquals(List.of(1), appliedVersions(schema));
+            Assertions.assertEquals(chainVersions(), appliedVersions(schema));
             Assertions.assertEquals(coreVersions(), coreAppliedVersions(schema));
         }
     }
@@ -125,7 +147,7 @@ class DiscordSchemaMigratorTest extends AbstractDiscordDatabaseTest {
 
         try (Database database = databaseFor(schema)) {
             Assertions.assertDoesNotThrow(() -> DiscordSchemaMigrator.migrate(database, LOGGER));
-            Assertions.assertEquals(List.of(1), appliedVersions(schema));
+            Assertions.assertEquals(chainVersions(), appliedVersions(schema));
         }
     }
 }

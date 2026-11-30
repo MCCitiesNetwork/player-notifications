@@ -38,7 +38,8 @@ public final class DiscordSchemaMigrator {
     public static final String VERSION_TABLE = "discord_schema_version";
 
     private static final List<DiscordMigrationStep> DEFAULT_MIGRATIONS = List.of(
-            new DiscordMigrationStep(1, "discord account link", "sql/discord/V1__discord_account_link.sql")
+            new DiscordMigrationStep(1, "discord account link", "sql/discord/V1__discord_account_link.sql"),
+            new DiscordMigrationStep(2, "discord dm failure", "sql/discord/V2__discord_dm_failure.sql")
     );
 
     private static final String BOOTSTRAP_DDL = """
