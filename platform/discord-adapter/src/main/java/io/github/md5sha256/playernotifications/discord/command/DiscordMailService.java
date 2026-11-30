@@ -1,11 +1,13 @@
 package io.github.md5sha256.playernotifications.discord.command;
 
+import io.github.md5sha256.playernotifications.paper.mail.MailCooldown;
 import io.github.md5sha256.playernotifications.paper.mail.MailNotifier;
 import io.github.md5sha256.playernotifications.paper.mail.MailRecipients;
 import io.github.md5sha256.playernotifications.paper.mail.MailSender;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.jetbrains.annotations.NotNull;
 
+import java.time.Duration;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -27,6 +29,7 @@ public final class DiscordMailService {
 
     private final MailSender sender;
     private final MailNotifier notifier;
+    private final MailCooldown cooldown;
     private final Function<String, UUID> recipientResolver;
     private final Function<UUID, String> senderNames;
     private final Logger logger;
@@ -39,11 +42,13 @@ public final class DiscordMailService {
      */
     public DiscordMailService(@NotNull MailSender sender,
                               @NotNull MailNotifier notifier,
+                              @NotNull MailCooldown cooldown,
                               @NotNull Function<String, UUID> recipientResolver,
                               @NotNull Function<UUID, String> senderNames,
                               @NotNull Logger logger) {
         this.sender = sender;
         this.notifier = notifier;
+        this.cooldown = cooldown;
         this.recipientResolver = recipientResolver;
         this.senderNames = senderNames;
         this.logger = logger;
@@ -70,6 +75,15 @@ public final class DiscordMailService {
         }
 
         MailRecipients.Result.Ok ok = (MailRecipients.Result.Ok) resolved;
+        // After validation, so a mistyped name does not cost the sender their wait; before storing, so a
+        // refused send leaves no mail and fires no notice. No bypass here, unlike in game: the sender may
+        // be offline, and Bukkit cannot evaluate an offline player's permissions.
+        Duration wait = this.cooldown.tryAcquire(sender);
+        if (!wait.isZero()) {
+            long seconds = MailCooldown.secondsRoundedUp(wait);
+            return new SendResult.Rejected("You're sending mail too quickly. Try again in " + seconds
+                    + (seconds == 1 ? " second." : " seconds."));
+        }
         String senderName = this.senderNames.apply(sender);
         try {
             this.sender.send(sender, senderName, ok.recipient(), ok.message());

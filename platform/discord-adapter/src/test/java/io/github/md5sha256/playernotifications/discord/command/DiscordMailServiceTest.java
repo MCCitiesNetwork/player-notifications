@@ -1,5 +1,8 @@
 package io.github.md5sha256.playernotifications.discord.command;
 
+import java.time.Duration;
+import java.time.Clock;
+import io.github.md5sha256.playernotifications.paper.mail.MailCooldown;
 import com.minecraftcitiesnetwork.pluginInfrastructure.configurate.MessageContainer;
 import io.github.md5sha256.playernotifications.api.NotificationDataTypeRegistry;
 import io.github.md5sha256.playernotifications.api.NotificationSinkRegistry;
@@ -34,6 +37,7 @@ class DiscordMailServiceTest {
 
     private FakeNotificationService service;
     private List<UUID> noticed;
+    private MailCooldown cooldown;
 
     /** Records who the arrival notice reached, through the real sink fan-out. */
     private static final class RecordingSink implements NotificationSink {
@@ -61,6 +65,7 @@ class DiscordMailServiceTest {
     void setUp() {
         this.service = new FakeNotificationService(new NotificationDataTypeRegistry());
         this.noticed = new ArrayList<>();
+        this.cooldown = new MailCooldown(Duration.ofSeconds(15), Clock.systemUTC());
     }
 
     private DiscordMailService mailService() {
@@ -71,6 +76,7 @@ class DiscordMailServiceTest {
         return new DiscordMailService(
                 new MailSender(this.service),
                 new MailNotifier(sinks, preferences, new MessageContainer(), LOGGER),
+                this.cooldown,
                 Map.of("Steve", RECIPIENT)::get,
                 uuid -> "Alex",
                 LOGGER);
@@ -162,5 +168,26 @@ class DiscordMailServiceTest {
 
         Assertions.assertInstanceOf(DiscordMailService.SendResult.Failed.class, result);
         Assertions.assertEquals(List.of(), this.noticed);
+    }
+
+    @Test
+    void aSecondSendWithinTheCooldownIsRejectedAndStoresNothing() {
+        DiscordMailService mail = mailService();
+        mail.send(SENDER, "Steve", "one");
+
+        DiscordMailService.SendResult second = mail.send(SENDER, "Steve", "two");
+
+        String reason = Assertions.assertInstanceOf(DiscordMailService.SendResult.Rejected.class, second).reason();
+        Assertions.assertTrue(reason.contains("too quickly"), reason);
+        Assertions.assertEquals(1, this.service.enqueued().size());
+        Assertions.assertEquals(List.of(RECIPIENT), this.noticed, "no second arrival notice");
+    }
+
+    @Test
+    void aRejectedRecipientDoesNotStartTheCooldown() {
+        DiscordMailService mail = mailService();
+        mail.send(SENDER, "Nobody", "typo");
+
+        Assertions.assertInstanceOf(DiscordMailService.SendResult.Ok.class, mail.send(SENDER, "Steve", "hi"));
     }
 }
