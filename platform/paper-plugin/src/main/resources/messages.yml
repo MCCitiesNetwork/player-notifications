@@ -48,6 +48,10 @@ common:
 
 notifications:
   players-only: '<prefix> <red>Only players have notification preferences.</red>'
+  # /notifications resume <medium>, for a medium nobody registered. <medium>
+  resume-unknown-medium: '<prefix> <red>There is no medium called</red> <white><medium></white><red>.</red>'
+  # /notifications resume <medium>, for a medium that never pauses delivery. <name>
+  resume-unsupported: '<prefix> <gold><name></gold> <yellow>has nothing to resume.</yellow>'
 
 reload:
   success: '<prefix> <green>PlayerNotifications configuration reloaded.</green>'

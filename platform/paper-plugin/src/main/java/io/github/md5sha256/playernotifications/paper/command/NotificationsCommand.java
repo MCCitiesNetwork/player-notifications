@@ -72,6 +72,8 @@ public final class NotificationsCommand {
 
     private static final String PROVIDER_ARGUMENT = "provider";
 
+    private static final String MEDIUM_ARGUMENT = "medium";
+
     /**
      * Help text registered for the command tree as a whole, so it no longer names preferences specifically —
      * those moved under the {@code preferences} subcommand.
@@ -91,6 +93,7 @@ public final class NotificationsCommand {
                                                                 @NotNull Consumer<CommandSender> reloadAction,
                                                                 @NotNull TestNotificationSender testSender,
                                                                 @NotNull AccountLinkDispatcher linkDispatcher,
+                                                                @NotNull MediumResumeDispatcher resumeDispatcher,
                                                                 @NotNull Executor asyncExecutor,
                                                                 @NotNull LiteralCommandNode<CommandSourceStack> sendNode) {
         return Commands.literal("notifications")
@@ -122,6 +125,7 @@ public final class NotificationsCommand {
                 .then(sendNode)
                 .then(linkNode(messages, linkDispatcher, asyncExecutor))
                 .then(unlinkNode(messages, linkDispatcher, asyncExecutor))
+                .then(resumeNode(messages, resumeDispatcher, asyncExecutor))
                 .then(Commands.literal("test")
                         .requires(source -> source.getSender().hasPermission(TEST_PERMISSION))
                         .executes(context -> run(messages, context,
@@ -183,6 +187,28 @@ public final class NotificationsCommand {
                 .then(providerArgument(dispatcher)
                         .executes(context -> linkAction(messages, context, dispatcher, asyncExecutor,
                                 AccountLinkDispatcher.Action.UNLINK)));
+    }
+
+    /**
+     * {@code /notifications resume <medium>}: lifts a pause the medium put on this player, such as the
+     * Discord DM sink stopping DMs to an account its bot cannot reach. It sits at the top level, beside
+     * {@code mute}/{@code unmute}, rather than under {@code link}, because a pause belongs to the medium and
+     * not to whichever source linked the account.
+     */
+    private static LiteralArgumentBuilder<CommandSourceStack> resumeNode(
+            @NotNull MessageContainer messages, @NotNull MediumResumeDispatcher dispatcher,
+            @NotNull Executor asyncExecutor) {
+        return Commands.literal("resume")
+                .then(Commands.argument(MEDIUM_ARGUMENT, StringArgumentType.word())
+                        .suggests((context, builder) -> {
+                            dispatcher.suggestions().forEach(builder::suggest);
+                            return builder.buildFuture();
+                        })
+                        .executes(context -> {
+                            String medium = StringArgumentType.getString(context, MEDIUM_ARGUMENT);
+                            return run(messages, context, player -> reply(player, asyncExecutor,
+                                    () -> dispatcher.dispatch(medium, player.getUniqueId())));
+                        }));
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> providerArgument(

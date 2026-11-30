@@ -3,6 +3,7 @@ package io.github.md5sha256.playernotifications.api.render;
 import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -64,4 +65,21 @@ public interface NotificationSink {
         return titled.isEmpty() ? mediumKey : titled;
     }
 
+    /**
+     * Re-enables delivery to the player after this medium paused it: the reply to
+     * {@code /notifications resume <medium>}. A medium may pause a player itself when the service behind it
+     * keeps refusing them. The Discord DM sink, for one, stops DMing a user its bot repeatedly cannot reach,
+     * because a bot that keeps trying is flagged as a spammer.
+     *
+     * <p>Distinct from the player's mute, which is theirs and covers every medium, and from a silence, which
+     * is a standing per-type preference. A pause is the medium's decision, and this is the player's way to
+     * lift it.
+     *
+     * <p>Defaults to empty, meaning this medium never pauses and so has nothing to resume; the host then
+     * replies with a generic message. It is a default rather than an abstract method so that sinks written
+     * before it existed compile and run unchanged. May block, and is called off the main thread.
+     */
+    default @NotNull Optional<Component> resume(@NotNull UUID playerUuid) {
+        return Optional.empty();
+    }
 }
