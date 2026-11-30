@@ -23,6 +23,7 @@ import io.github.md5sha256.playernotifications.paper.PlayerNotificationsPlugin;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
+import org.bukkit.event.HandlerList;
 import org.jetbrains.annotations.NotNull;
 import org.spongepowered.configurate.ConfigurationNode;
 import org.spongepowered.configurate.serialize.SerializationException;
@@ -36,6 +37,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 
 /**
@@ -56,6 +58,9 @@ public final class DiscordModule implements PluginModule<PlayerNotificationsPlug
 
     /** Guards teardown, so shutdown is idempotent and does not undo what was never registered. */
     private boolean linkProviderRegistered;
+
+    /** The paused-DMs join reminder, or {@code null} when it was not registered. */
+    private DiscordDmPauseJoinListener pauseJoinListener;
 
     @Override
     public void initialize(@NotNull PlayerNotificationsPlugin plugin, @NotNull Path dataPath)
@@ -91,6 +96,12 @@ public final class DiscordModule implements PluginModule<PlayerNotificationsPlug
                 ChainedDiscordAccountProvider.of(settings.linkProviders(), providers, logger);
         accounts.reportAvailability();
 
+        // Built before both the link provider (whose status and resume read it) and the sink (which writes
+        // it), over the table the migration above just ensured.
+        DiscordDmFailureStore dmFailures = new DatabaseDiscordDmFailureStore(plugin.database(), Clock.systemUTC());
+        DiscordDmPauseControl dmPauses =
+                new DiscordDmPauseControl(accounts, dmFailures, settings.resolvedDmFailureLimit(), logger);
+
         // The link flow only exists when the operator has asked for the embedded provider; otherwise there
         // is nothing for a code to be redeemed into, so neither the Discord /link command nor the host's
         // /notifications link discord is offered.
@@ -121,7 +132,7 @@ public final class DiscordModule implements PluginModule<PlayerNotificationsPlug
         }
 
         if (linkFlow != null) {
-            plugin.accountLinkRegistry().registerProvider(new DiscordAccountLinkProvider(linkFlow));
+            plugin.accountLinkRegistry().registerProvider(new DiscordAccountLinkProvider(linkFlow, dmPauses));
             this.linkProviderRegistered = true;
             logger.info("/notifications link " + DiscordMedia.LINK_PROVIDER_KEY
                     + " is available for Discord account linking");
@@ -132,12 +143,25 @@ public final class DiscordModule implements PluginModule<PlayerNotificationsPlug
         DiscordMessenger messenger =
                 new JdaDiscordMessenger(this.bot, settings.deliveryTimeoutSeconds(), logger);
 
-        DiscordDmFailureStore dmFailures = new DatabaseDiscordDmFailureStore(plugin.database(), Clock.systemUTC());
         DiscordDmBudget dmBudget = new DiscordDmBudget(settings.dmLimitPerRecipientPerMinute(),
                 settings.dmLimitPerRecipientPerHour(), settings.dmLimitGlobalPerMinute(), Clock.systemUTC());
+
+        // A paused player is told in chat only where the resume command exists: elsewhere the reminder would
+        // name a command that is not there, so the sink's own log line is all there is.
+        Consumer<UUID> onPaused = playerUuid -> {
+        };
+        if (this.linkProviderRegistered) {
+            onPaused = playerUuid -> Bukkit.getScheduler().runTask(plugin, () -> {
+                Player player = Bukkit.getPlayer(playerUuid);
+                if (player != null) {
+                    player.sendMessage(DiscordDmPauseControl.pausedMessage());
+                }
+            });
+            this.pauseJoinListener = new DiscordDmPauseJoinListener(dmPauses, asyncExecutor, logger);
+            plugin.getServer().getPluginManager().registerEvents(this.pauseJoinListener, plugin);
+        }
         plugin.sinkRegistry().registerSink(new DiscordDmSink(accounts, factory, messenger, dmFailures, dmBudget,
-                settings.resolvedDmFailureLimit(), playerUuid -> {
-                }, logger));
+                settings.resolvedDmFailureLimit(), onPaused, logger));
         logger.info("Discord adapter registered for medium '" + DiscordMedia.DM
                 + "' (format: " + settings.resolvedMessageFormat() + ")");
     }
@@ -220,6 +244,13 @@ public final class DiscordModule implements PluginModule<PlayerNotificationsPlug
         if (this.linkProviderRegistered) {
             plugin.accountLinkRegistry().unregisterProvider(DiscordMedia.LINK_PROVIDER_KEY);
             this.linkProviderRegistered = false;
+        }
+
+        // Listeners registered against the host plugin outlive a module stop unless removed, and this one
+        // would keep reading a store whose module is gone.
+        if (this.pauseJoinListener != null) {
+            HandlerList.unregisterAll(this.pauseJoinListener);
+            this.pauseJoinListener = null;
         }
 
         if (this.bot != null) {

@@ -23,6 +23,7 @@ class DiscordAccountLinkProviderTest {
 
     private FakeDiscordAccountLinkStore store;
     private DiscordLinkFlow flow;
+    private FakeDiscordDmFailureStore failures;
     private DiscordAccountLinkProvider provider;
 
     @BeforeEach
@@ -32,7 +33,10 @@ class DiscordAccountLinkProviderTest {
         LinkCodeService codes = new LinkCodeService(Duration.ofMinutes(10), clock);
         this.flow = new DiscordLinkFlow(this.store, codes,
                 Logger.getLogger(DiscordAccountLinkProviderTest.class.getName()));
-        this.provider = new DiscordAccountLinkProvider(this.flow);
+        this.failures = new FakeDiscordDmFailureStore();
+        DiscordDmPauseControl pauses = new DiscordDmPauseControl(new EmbeddedDiscordAccountProvider(this.store),
+                this.failures, 2, Logger.getLogger(DiscordAccountLinkProviderTest.class.getName()));
+        this.provider = new DiscordAccountLinkProvider(this.flow, pauses);
     }
 
     private static @NotNull String plain(@NotNull Component component) {
@@ -85,5 +89,35 @@ class DiscordAccountLinkProviderTest {
     @DisplayName("unlink on an unlinked player says so rather than failing")
     void unlinkWithoutLinkIsExplained() {
         Assertions.assertTrue(plain(this.provider.unlink(PLAYER)).contains("not linked"));
+    }
+
+    @Test
+    @DisplayName("status adds the paused line, naming the resume command, when DMs are paused")
+    void statusShowsAPause() {
+        this.store.link(PLAYER, 12345L);
+        this.failures.put(12345L, new DmFailureState(3, true));
+
+        String reply = plain(this.provider.status(PLAYER));
+
+        Assertions.assertTrue(reply.contains("12345"), reply);
+        Assertions.assertTrue(reply.contains(DiscordDmPauseControl.RESUME_COMMAND), reply);
+    }
+
+    @Test
+    @DisplayName("status says nothing about pausing when DMs are flowing")
+    void statusWithoutAPause() {
+        this.store.link(PLAYER, 12345L);
+
+        Assertions.assertFalse(plain(this.provider.status(PLAYER)).contains(DiscordDmPauseControl.RESUME_COMMAND));
+    }
+
+    @Test
+    @DisplayName("resume is supported and unpauses")
+    void resumeDelegates() {
+        this.store.link(PLAYER, 12345L);
+        this.failures.put(12345L, new DmFailureState(3, true));
+
+        Assertions.assertTrue(this.provider.resume(PLAYER).isPresent());
+        Assertions.assertFalse(this.failures.state(12345L).paused());
     }
 }
