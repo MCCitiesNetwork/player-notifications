@@ -13,7 +13,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -81,12 +80,12 @@ class MediumResumeDispatcherTest {
     }
 
     @Test
-    @DisplayName("an unknown medium is named in the reply")
+    @DisplayName("a medium that is not installed is named in the reply")
     void unknownMediumIsExplained() {
         String reply = plain(dispatcherWith(new PausingSink()).dispatch("telegraph", PLAYER));
 
         Assertions.assertTrue(reply.contains("telegraph"), reply);
-        Assertions.assertTrue(reply.contains("no medium"), reply);
+        Assertions.assertTrue(reply.contains("not installed"), reply);
     }
 
     @Test
@@ -122,12 +121,5 @@ class MediumResumeDispatcherTest {
 
         Assertions.assertFalse(reply.contains("boom"), reply);
         Assertions.assertTrue(reply.contains("went wrong"), reply);
-    }
-
-    @Test
-    @DisplayName("tab completion offers every registered medium")
-    void suggestsRegisteredMedia() {
-        Assertions.assertEquals(Set.of("pager", "carrier-pigeon"),
-                Set.copyOf(dispatcherWith(new PausingSink(), new PlainSink("carrier-pigeon")).suggestions()));
     }
 }

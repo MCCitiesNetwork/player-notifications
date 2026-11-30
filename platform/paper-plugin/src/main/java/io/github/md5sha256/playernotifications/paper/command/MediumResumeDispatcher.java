@@ -7,14 +7,13 @@ import io.github.md5sha256.playernotifications.paper.localisation.MessageKeys;
 import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Everything {@code /notifications resume <medium>} does apart from the Brigadier node: finding the
+ * Everything a {@code /notifications resume …} subcommand does apart from the Brigadier node: finding the
  * medium's sink, asking it to {@linkplain NotificationSink#resume resume}, and turning "no such medium",
  * "this medium never pauses" and "that sink threw" into replies.
  *
@@ -38,7 +37,7 @@ public final class MediumResumeDispatcher {
         this.logger = logger;
     }
 
-    /** The reply to {@code /notifications resume <mediumKey>} for {@code playerUuid}. */
+    /** The reply to resuming {@code mediumKey} for {@code playerUuid}. */
     public @NotNull Component dispatch(@NotNull String mediumKey, @NotNull UUID playerUuid) {
         Optional<NotificationSink> sink = this.sinks.getSink(mediumKey);
         if (sink.isEmpty()) {
@@ -55,10 +54,5 @@ public final class MediumResumeDispatcher {
                     + playerUuid, exception);
             return this.messages.messageFor(MessageKeys.COMMON_ERROR);
         }
-    }
-
-    /** Tab-completion candidates, read live because modules register sinks after the tree is built. */
-    public @NotNull Collection<String> suggestions() {
-        return this.sinks.registeredMedia();
     }
 }

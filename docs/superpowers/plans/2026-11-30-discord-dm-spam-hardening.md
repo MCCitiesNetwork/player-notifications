@@ -493,7 +493,7 @@ public DiscordDmSink(@NotNull DiscordAccountProvider accounts, @NotNull DiscordM
 - [ ] Implement steps 3–8 of the spec's `DiscordDmSink.deliver` exactly, in that order. Add a class
   javadoc paragraph saying which errors count and why it fails closed. Log at `info` on pause:
   "Discord user <id> (<player>) could not be DMed <n> times in a row; DMs to them are paused until
-  /notifications resume discord-dm". In `DiscordModule`, build
+  /notifications resume discord". In `DiscordModule`, build
   `new DiscordDmBudget(settings.dmLimitPerRecipientPerMinute(), settings.dmLimitPerRecipientPerHour(), settings.dmLimitGlobalPerMinute(), Clock.systemUTC())`
   and `new DatabaseDiscordDmFailureStore(plugin.database(), Clock.systemUTC())` after the migration, and
   pass `settings.resolvedDmFailureLimit()`.
@@ -571,7 +571,7 @@ public final class DiscordDmPauseJoinListener implements Listener {
   exception. They are verified in Task 9.
 - [ ] Run the same command; expect PASS.
 - [ ] Run `./gradlew build`.
-- [ ] Commit `feat(discord): /notifications resume discord-dm and pause reminders`.
+- [ ] Commit `feat(discord): /notifications resume discord and pause reminders`.
 
 ## Task 9: Live verification and docs
 
@@ -586,25 +586,25 @@ use `debug` before changing code.
    the chat line telling you to resume. Check `SELECT * FROM DiscordDmFailure`: count 3, `pausedAt` set.
 4. Run `/notifications test` again. Expect no Discord request: the log has no send failure.
 5. Rejoin. Expect the reminder line. `/notifications link discord status` shows the paused line.
-6. Re-allow DMs, then run `/notifications resume discord-dm` and expect "back on". Run
+6. Re-allow DMs, then run `/notifications resume discord` and expect "back on". Run
    `/notifications test` and expect a DM, after which the row is deleted.
-7. Repeat step 2, run `/notifications resume discord-dm` again, then one `/notifications test`. Expect an immediate
+7. Repeat step 2, run `/notifications resume discord` again, then one `/notifications test`. Expect an immediate
    re-pause.
 8. From a second account, send mail to the first one six times within a minute, with
    `mail-send-cooldown-seconds: 0` and that account's mail preference set to `discord-dm`. Expect at most
    five DMs. Then set the cooldown back to 15, run `/notifications reload`, and send twice quickly. Expect
    the cooldown message.
-9. Run `/notifications resume telegraph` and expect the unknown-medium message. Run
-   `/notifications resume chat` and expect "Chat has nothing to resume".
+9. Stop the discord-adapter module (or remove its jar) and run `/notifications resume discord`. Expect
+   "discord-dm is not installed on this server".
 10. With `link-providers: [discordsrv]` only, and a player linked through DiscordSRV: repeat steps 2–6.
-    Expect the pause, the reminders and `/notifications resume discord-dm` to work, while
+    Expect the pause, the reminders and `/notifications resume discord` to work, while
     `/notifications link discord` reports linking unavailable.
 
 - [ ] Run checks 1–10 and record the results in `CLAUDE.md`'s "Unverified on a live server" table: a new row
   for this feature, partly run where applicable.
 - [ ] `CLAUDE.md` changes:
   - **Features table:** add a row "Discord DM limits | 3rd consecutive 50007/10013 pauses a Discord id
-    (`DiscordDmFailure`, module V2) until `/notifications resume discord-dm`, which leaves one failure of
+    (`DiscordDmFailure`, module V2) until `/notifications resume discord`, which leaves one failure of
     slack; per-recipient/global in-memory DM budget, over budget = `UNREACHABLE`; per-sender mail cooldown
     shared with Discord | `2026-11-30-discord-dm-spam-hardening-design.md`".
   - **Configuration:** add `mail-send-cooldown-seconds` (nullable; `0` = off).
@@ -679,7 +679,7 @@ and join listener unconditionally); tests `DiscordDmSinkTest`, `DiscordAccountLi
 - [ ] Write the failing tests. In `DiscordDmSinkTest`, check that `resume` on a paused, linked player
   unpauses and returns a present reply. In `DiscordAccountLinkProviderTest`, replace `resumeDelegates` with
   "the link provider does not offer resume": `provider.resume(PLAYER)` is empty. Also assert that
-  `RESUME_COMMAND` is `/notifications resume discord-dm`.
+  `RESUME_COMMAND` is `/notifications resume discord`.
 - [ ] Run `./gradlew :platform:discord-adapter:test --tests "*DiscordDmSinkTest" --tests "*DiscordAccountLinkProviderTest" --tests "*DiscordDmPauseControlTest"`.
   Expect FAIL.
 - [ ] Implement. The sink's `resume` returns `Optional.of(pauses.resume(uuid))`. In `DiscordModule`, build
@@ -705,7 +705,7 @@ and join listener unconditionally); tests `DiscordDmSinkTest`, `DiscordAccountLi
 
 - [ ] In `CLAUDE.md`, update the Discord DM limits row, the player-commands list (`/notifications resume
   <medium>`, `link [provider] [status]`), `NotificationSink` in the API list, and Known gaps (drop the
-  DiscordSRV-only `DELETE`). Re-word Task 9's live checks to use `/notifications resume discord-dm`, and add
+  DiscordSRV-only `DELETE`). Re-word Task 9's live checks to use `/notifications resume discord`, and add
   a check on a DiscordSRV-only server.
 - [ ] Run `./gradlew build`.
 - [ ] Commit `docs: resume on the medium`.

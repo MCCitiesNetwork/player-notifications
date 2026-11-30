@@ -118,6 +118,6 @@ class DiscordDmPauseControlTest {
     @Test
     @DisplayName("the resume command named in every reminder is the medium's")
     void resumeCommandIsTheMediums() {
-        Assertions.assertEquals("/notifications resume discord-dm", DiscordDmPauseControl.RESUME_COMMAND);
+        Assertions.assertEquals("/notifications resume discord", DiscordDmPauseControl.RESUME_COMMAND);
     }
 }

@@ -160,7 +160,7 @@ Preference resolution, `preferredMedia(player, dataType)`: exact rows → `*` ro
 | Per-type delivery defaults | `delivery-defaults.yml` overrides `default-media` per type, below all player rows; `[none]` = opt-in; empty list and `*` key rejected. | `2026-09-04-per-type-delivery-defaults-design.md` |
 | Discord adapter | `discord-dm` sink, own JDA bot/token/schema; DiscordSRV is a link source only. `DiscordBot.shutdown` **must block**. Verify relocation with `unzip -l` after dependency bumps. | `2026-07-29-discord-adapter-design.md`, `2026-07-30-module-owned-discord-schema-design.md` |
 | Discord linking | `/notifications link discord` → `/link <code>` to the bot; `AccountLinkRegistry`, no module-owned command. | `2026-07-30-embedded-discord-linking-design.md`, `2026-07-30-account-link-subcommand-design.md` |
-| Discord DM limits | Anti-quarantine. Only Discord's permanent refusals (50007/10013) count; past `dm-failure-limit` consecutive ones a Discord id is **paused** (`DiscordDmFailure`, module V2): no Discord request at all until `/notifications resume discord-dm` (`DiscordDmSink#resume` → `DiscordDmPauseControl`, resolved through the whole link chain, so DiscordSRV-only servers too), which leaves the count at the limit (one failure re-pauses). Relink does not clear it. Paused players are told in chat, on join and in `link discord status`. In-memory, non-blocking `DiscordDmBudget` (per recipient per min/hour, global per min); over budget = `UNREACHABLE`. Failure store down = no send. | `2026-11-30-discord-dm-spam-hardening-design.md` |
+| Discord DM limits | Anti-quarantine. Only Discord's permanent refusals (50007/10013) count; past `dm-failure-limit` consecutive ones a Discord id is **paused** (`DiscordDmFailure`, module V2): no Discord request at all until `/notifications resume discord` (`DiscordDmSink#resume` → `DiscordDmPauseControl`, resolved through the whole link chain, so DiscordSRV-only servers too), which leaves the count at the limit (one failure re-pauses). Relink does not clear it. Paused players are told in chat, on join and in `link discord status`. In-memory, non-blocking `DiscordDmBudget` (per recipient per min/hour, global per min); over budget = `UNREACHABLE`. Failure store down = no send. | `2026-11-30-discord-dm-spam-hardening-design.md` |
 | Discord slash commands | `/mail`, `/notifications` from Discord. **Only `SlashCommandRegistrar` may call `updateCommands` / own `onReady`.** | `2026-08-20-discord-slash-commands-design.md` |
 | Mail | `mail` dataType, stored never delivered (RETAIN processor), no expiry, MiniMessage sanitized at send time per 15 `…mail.format.*` perms (all `default: op`). Per-sender `MailCooldown` (`plugin.mailCooldown()`) shared with Discord `/mail send`, checked after validation and before storing; `…mail.send.bypass-cooldown` (op) in game only. | `2026-08-10-first-party-mail-design.md`, `2026-08-20-console-mail-and-minimessage-design.md` |
 | Mail arrival notice | `MailNotifier`: sender + 100-char preview via sinks, recognised by identity marker (must render as nothing). Never enqueued. | `2026-08-30-mail-arrival-notice-sender-design.md` |
@@ -188,8 +188,9 @@ Brigadier via `LifecycleEvents.COMMANDS` (no `commands:` block). Blocking work r
 
 - `/notifications` (`/notifs`) — inbox filter picker. `list [page]`, `read|delete <entry>`, `clear`.
 - `/notifications preferences [media|types|mute|unmute]`; `mute`/`unmute` also at top level (immediate).
-- `/notifications resume <medium>` — lifts a pause the medium imposed, via `MediumResumeDispatcher`
-  (unknown medium / unsupported / throwing sink each get a reply).
+- `/notifications resume discord` — lifts a pause the `discord-dm` medium imposed, via
+  `MediumResumeDispatcher` (not installed / unsupported / throwing sink each get a reply). One literal per
+  medium that can pause; add the next one only when such a medium exists.
 - `/notifications link [provider] [status]`, `unlink [provider]` — `…command.link`.
 - `/notifications send <player> <type> <content> [--transient] [--bypass]` — `…command.send`, op.
 - `/notifications test [message]` — `…command.test`; `reload` — `…command.reload`, console-usable,

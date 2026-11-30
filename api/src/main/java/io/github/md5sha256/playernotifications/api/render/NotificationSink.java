@@ -67,7 +67,7 @@ public interface NotificationSink {
 
     /**
      * Re-enables delivery to the player after this medium paused it: the reply to
-     * {@code /notifications resume <medium>}. A medium may pause a player itself when the service behind it
+     * {@code /notifications resume …}. A medium may pause a player itself when the service behind it
      * keeps refusing them. The Discord DM sink, for one, stops DMing a user its bot repeatedly cannot reach,
      * because a bot that keeps trying is flagged as a spammer.
      *

@@ -137,10 +137,11 @@ supplies the links.
 default @NotNull Optional<Component> resume(@NotNull UUID playerUuid) { return Optional.empty(); }
 ```
 
-**Host:** `/notifications resume <medium>` (e.g. `/notifications resume discord-dm`), under the root
-`…command.preferences` permission and run off the main thread, with tab completion over the registered
-media. The logic lives in `paper.command.MediumResumeDispatcher`, which is unit tested the way
-`AccountLinkDispatcher` is: an unknown medium → `notifications.resume-unknown-medium` (`<medium>`), an
+**Host:** `/notifications resume discord`, under the root `…command.preferences` permission and run off
+the main thread; the host maps the `discord` literal to the `discord-dm` medium. One literal per medium
+that can pause, added when such a medium exists — not a free `<medium>` argument, which would offer every
+registered medium although only one has anything to resume. The logic lives in `paper.command.MediumResumeDispatcher`, which is unit tested the way
+`AccountLinkDispatcher` is: a medium whose module is not installed → `notifications.resume-unknown-medium` (`<medium>`), an
 empty result → `notifications.resume-unsupported` (`<name>`), and a throwing sink → `common.error`.
 "Resume" is a third word beside *silence* and *mute*: a mute is player-wide and temporary, a silence is a
 per-type preference, and a resume lifts a pause the medium imposed.
@@ -157,13 +158,13 @@ DiscordSRV can resume too. Replies (hardcoded, as all module text is):
   closed, bot blocked, or you've left the server's Discord — they will pause again."
 
 **Telling the player** (otherwise a pause is invisible). Every reminder names
-`DiscordDmPauseControl.RESUME_COMMAND`, `/notifications resume discord-dm`:
+`DiscordDmPauseControl.RESUME_COMMAND`, `/notifications resume discord`:
 
 - Where the `discord` link provider exists, `link discord status` appends
   `DiscordDmPauseControl.pausedNotice` while the linked account is paused.
 - When the sink pauses a user and that player is online, `pausedCallback` schedules one chat line on the
   main thread: "The bot couldn't DM your Discord account, so Discord DMs are paused. Fix it, then run
-  /notifications resume discord-dm."
+  /notifications resume discord."
 - `DiscordDmPauseJoinListener` (a Bukkit listener registered by the module and unregistered in
   `shutdown`): on join, off the main thread, if the player resolves to a paused Discord id, the same line
   is sent once. The player can stop it by resuming, or by unlinking.
@@ -200,7 +201,7 @@ per-sender limit is the one that also limits chat spam.
 ```yaml
 # Consecutive undeliverable DMs (DMs closed, bot blocked, account gone) allowed before the bot stops
 # DMing that Discord user. Exceeding it pauses DMs until the player runs
-# /notifications resume discord-dm. Default 2 (the third failure pauses).
+# /notifications resume discord. Default 2 (the third failure pauses).
 dm-failure-limit: 2
 
 # Most DMs one Discord user receives per minute / per hour, and the bot sends in total per minute.

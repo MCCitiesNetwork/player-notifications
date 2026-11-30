@@ -146,7 +146,7 @@ public final class DiscordModule implements PluginModule<PlayerNotificationsPlug
         DiscordDmBudget dmBudget = new DiscordDmBudget(settings.dmLimitPerRecipientPerMinute(),
                 settings.dmLimitPerRecipientPerHour(), settings.dmLimitGlobalPerMinute(), Clock.systemUTC());
 
-        // The reminders name /notifications resume discord-dm, which exists wherever this sink is
+        // The reminders name /notifications resume discord, which exists wherever this sink is
         // registered — whatever link-providers says — so they are registered unconditionally.
         Consumer<UUID> onPaused = playerUuid -> Bukkit.getScheduler().runTask(plugin, () -> {
             Player player = Bukkit.getPlayer(playerUuid);

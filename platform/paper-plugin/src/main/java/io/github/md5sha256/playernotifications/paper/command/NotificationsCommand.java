@@ -72,7 +72,12 @@ public final class NotificationsCommand {
 
     private static final String PROVIDER_ARGUMENT = "provider";
 
-    private static final String MEDIUM_ARGUMENT = "medium";
+    /**
+     * The medium {@code /notifications resume discord} resumes. Named here rather than imported because
+     * the Discord adapter is a separate module the host does not depend on; if it is not installed, the
+     * dispatcher says so.
+     */
+    private static final String DISCORD_DM_MEDIUM = "discord-dm";
 
     /**
      * Help text registered for the command tree as a whole, so it no longer names preferences specifically —
@@ -187,25 +192,19 @@ public final class NotificationsCommand {
     }
 
     /**
-     * {@code /notifications resume <medium>}: lifts a pause the medium put on this player, such as the
-     * Discord DM sink stopping DMs to an account its bot cannot reach. It sits at the top level, beside
-     * {@code mute}/{@code unmute}, rather than under {@code link}, because a pause belongs to the medium and
-     * not to whichever source linked the account.
+     * {@code /notifications resume discord}: lifts a pause a medium put on this player — today only the
+     * Discord DM sink, which stops DMing an account its bot cannot reach. One literal per medium that can
+     * pause, added when such a medium exists, rather than a free {@code <medium>} argument offering media
+     * with nothing to resume. It sits at the top level, beside {@code mute}/{@code unmute}, rather than under
+     * {@code link}, because a pause belongs to the medium and not to whichever source linked the account.
      */
     private static LiteralArgumentBuilder<CommandSourceStack> resumeNode(
             @NotNull MessageContainer messages, @NotNull MediumResumeDispatcher dispatcher,
             @NotNull Executor asyncExecutor) {
         return Commands.literal("resume")
-                .then(Commands.argument(MEDIUM_ARGUMENT, StringArgumentType.word())
-                        .suggests((context, builder) -> {
-                            dispatcher.suggestions().forEach(builder::suggest);
-                            return builder.buildFuture();
-                        })
-                        .executes(context -> {
-                            String medium = StringArgumentType.getString(context, MEDIUM_ARGUMENT);
-                            return run(messages, context, player -> reply(player, asyncExecutor,
-                                    () -> dispatcher.dispatch(medium, player.getUniqueId())));
-                        }));
+                .then(Commands.literal("discord")
+                        .executes(context -> run(messages, context, player -> reply(player, asyncExecutor,
+                                () -> dispatcher.dispatch(DISCORD_DM_MEDIUM, player.getUniqueId())))));
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> providerArgument(

@@ -37,7 +37,7 @@ import java.util.logging.Logger;
  *     <li>Each {@code UNSUPPORTED} from the messenger — Discord's permanent "cannot send to this user" or
  *     "unknown user" — is counted in the {@link DiscordDmFailureStore}. Once a user's consecutive count
  *     exceeds the limit they are <em>paused</em>: answered {@code UNSUPPORTED} with no Discord request,
- *     until the player runs {@code /notifications resume discord-dm}, which is {@link #resume}. Transient failures are not
+ *     until the player runs {@code /notifications resume discord}, which is {@link #resume}. Transient failures are not
  *     counted: they say nothing about the user, and counting them would pause everyone during an outage.
  *     A delivered DM resets the count.</li>
  *     <li>Every send spends from a {@link DiscordDmBudget}; an exhausted budget is {@code UNREACHABLE}.</li>
@@ -114,7 +114,7 @@ public final class DiscordDmSink implements NotificationSink {
     }
 
     /**
-     * Lifts a pause on the player's Discord account: {@code /notifications resume discord-dm}. Always
+     * Lifts a pause on the player's Discord account: {@code /notifications resume discord}. Always
      * supported here, since this medium can pause; {@link DiscordDmPauseControl} words the reply.
      */
     @Override
