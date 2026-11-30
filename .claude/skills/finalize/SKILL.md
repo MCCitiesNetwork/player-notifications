@@ -1,9 +1,9 @@
 ---
-name: ship
+name: finalize
 description: Use before claiming work is done, fixed, or passing, and before committing in this plugin - verify with fresh output, self-review the diff, update CLAUDE.md, commit. Replaces superpowers verification-before-completion + requesting-code-review + receiving-code-review + finishing-a-development-branch.
 ---
 
-# Ship
+# Finalize
 
 Evidence before assertions. Review your own diff — no reviewer subagent.
 

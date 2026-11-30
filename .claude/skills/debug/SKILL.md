@@ -72,7 +72,7 @@ it with the user instead of trying a fourth.
 ## 5. Fix
 
 Write a failing test reproducing the bug first (see `implement`), then make one
-change addressing the root cause. No bundled refactoring. Verify with `ship`.
+change addressing the root cause. No bundled refactoring. Verify with `finalize`.
 
 If the root cause turns out to be a stale statement in `CLAUDE.md` or in one of
 these tables, correct that too — a wrong map costs the next session more than the

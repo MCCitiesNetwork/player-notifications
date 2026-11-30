@@ -125,7 +125,7 @@ than forcing the step through.
 **Stop and ask** on a blocker, an unclear step, a missing dependency, or a
 verification that fails twice. Don't guess past it.
 
-When every task is done, use the `ship` skill.
+When every task is done, use the `finalize` skill.
 
 ## When a test needs a live server
 

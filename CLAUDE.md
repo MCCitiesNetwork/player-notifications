@@ -13,7 +13,7 @@ they run inline and dispatch no subagents. Subagents are opt-in.
 | New feature, API or behaviour change — before code | `design` |
 | Writing feature/bugfix code, executing a plan | `implement` |
 | Any bug, test/build failure, unexpected behaviour | `debug` |
-| Before claiming done, and before committing | `ship` |
+| Before claiming done, and before committing | `finalize` |
 
 Where docs and code disagree, **the code wins** — fix the doc in the same commit.
 
