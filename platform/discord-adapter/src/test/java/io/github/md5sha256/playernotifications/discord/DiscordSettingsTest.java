@@ -2,6 +2,11 @@ package io.github.md5sha256.playernotifications.discord;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.spongepowered.configurate.ConfigurationNode;
+import org.spongepowered.configurate.yaml.YamlConfigurationLoader;
+
+import java.io.BufferedReader;
+import java.io.StringReader;
 
 import java.time.Duration;
 import java.util.List;
@@ -10,15 +15,15 @@ import java.util.Optional;
 class DiscordSettingsTest {
 
     private static DiscordSettings settings(String format, String color, long timeout) {
-        return new DiscordSettings("token", format, color, timeout, List.of("discordsrv"), 600L, null);
+        return new DiscordSettings("token", format, color, timeout, List.of("discordsrv"), 600L, null, null, 0, 0, 0);
     }
 
     private static DiscordSettings settingsWithLinkCodeExpiry(long seconds) {
-        return new DiscordSettings("token", "embed", "#5865F2", 10L, List.of("embedded"), seconds, null);
+        return new DiscordSettings("token", "embed", "#5865F2", 10L, List.of("embedded"), seconds, null, null, 0, 0, 0);
     }
 
     private static DiscordSettings settingsWithProviders(List<String> providers) {
-        return new DiscordSettings("token", "embed", "#5865F2", 10L, providers, 600L, null);
+        return new DiscordSettings("token", "embed", "#5865F2", 10L, providers, 600L, null, null, 0, 0, 0);
     }
 
     @Test
@@ -69,7 +74,7 @@ class DiscordSettingsTest {
     @Test
     void aBlankTokenIsReportedAsUnconfigured() {
         Assertions.assertTrue(
-                new DiscordSettings("   ", "embed", "#5865F2", 10L, List.of(), 600L, null).isTokenBlank());
+                new DiscordSettings("   ", "embed", "#5865F2", 10L, List.of(), 600L, null, null, 0, 0, 0).isTokenBlank());
         Assertions.assertFalse(settings("embed", "#5865F2", 10L).isTokenBlank());
     }
 
@@ -90,13 +95,13 @@ class DiscordSettingsTest {
         // Boxed, so an absent key is distinguishable from an explicit false; the accessor supplies the
         // default the way resolvedMessageFormat() does.
         Assertions.assertTrue(new DiscordSettings("token", "embed", "#5865F2", 10L,
-                List.of("embedded"), 600L, null).resolvedCommandsEnabled());
+                List.of("embedded"), 600L, null, null, 0, 0, 0).resolvedCommandsEnabled());
     }
 
     @Test
     void commandsCanBeDisabledExplicitly() {
         Assertions.assertFalse(new DiscordSettings("token", "embed", "#5865F2", 10L,
-                List.of("embedded"), 600L, Boolean.FALSE).resolvedCommandsEnabled());
+                List.of("embedded"), 600L, Boolean.FALSE, null, 0, 0, 0).resolvedCommandsEnabled());
     }
 
     @Test
@@ -106,5 +111,75 @@ class DiscordSettingsTest {
         Assertions.assertTrue(settingsWithProviders(List.of("EMBEDDED")).usesEmbeddedProvider());
         Assertions.assertFalse(settingsWithProviders(List.of("discordsrv")).usesEmbeddedProvider());
         Assertions.assertFalse(settingsWithProviders(List.of()).usesEmbeddedProvider());
+    }
+
+    private static DiscordSettings settingsWithDm(Integer failureLimit, int perMinute, int perHour, int global) {
+        return new DiscordSettings("token", "embed", "#5865F2", 10L, List.of("embedded"), 600L, null,
+                failureLimit, perMinute, perHour, global);
+    }
+
+    @Test
+    void absentDmKeysFallBackToTheirDefaults() {
+        DiscordSettings settings = settingsWithDm(null, 0, 0, 0);
+
+        Assertions.assertEquals(2, settings.resolvedDmFailureLimit());
+        Assertions.assertEquals(5, settings.dmLimitPerRecipientPerMinute());
+        Assertions.assertEquals(30, settings.dmLimitPerRecipientPerHour());
+        Assertions.assertEquals(120, settings.dmLimitGlobalPerMinute());
+    }
+
+    @Test
+    void aZeroFailureLimitIsKeptSoTheFirstFailurePauses() {
+        // Boxed precisely so this is distinguishable from an absent key.
+        Assertions.assertEquals(0, settingsWithDm(0, 5, 30, 120).resolvedDmFailureLimit());
+    }
+
+    @Test
+    void aNegativeFailureLimitFallsBackToTheDefault() {
+        Assertions.assertEquals(2, settingsWithDm(-1, 5, 30, 120).resolvedDmFailureLimit());
+    }
+
+    @Test
+    void nonPositiveDmLimitsFallBackToTheirDefaults() {
+        DiscordSettings settings = settingsWithDm(2, -1, -1, -1);
+
+        Assertions.assertEquals(5, settings.dmLimitPerRecipientPerMinute());
+        Assertions.assertEquals(30, settings.dmLimitPerRecipientPerHour());
+        Assertions.assertEquals(120, settings.dmLimitGlobalPerMinute());
+    }
+
+    @Test
+    void configuredDmValuesAreUsed() {
+        DiscordSettings settings = settingsWithDm(4, 1, 2, 3);
+
+        Assertions.assertEquals(4, settings.resolvedDmFailureLimit());
+        Assertions.assertEquals(1, settings.dmLimitPerRecipientPerMinute());
+        Assertions.assertEquals(2, settings.dmLimitPerRecipientPerHour());
+        Assertions.assertEquals(3, settings.dmLimitGlobalPerMinute());
+    }
+
+    @Test
+    void dmKeysAreReadFromYamlUnderTheirKebabCaseNames() throws Exception {
+        ConfigurationNode root = YamlConfigurationLoader.builder()
+                .source(() -> new BufferedReader(new StringReader("""
+                        bot-token: "token"
+                        message-format: embed
+                        embed-color: "#5865F2"
+                        link-providers:
+                          - embedded
+                        dm-failure-limit: 0
+                        dm-limit-per-recipient-per-minute: 7
+                        dm-limit-per-recipient-per-hour: 40
+                        dm-limit-global-per-minute: 90
+                        """)))
+                .build()
+                .load();
+        DiscordSettings settings = root.get(DiscordSettings.class);
+
+        Assertions.assertNotNull(settings);
+        Assertions.assertEquals(0, settings.resolvedDmFailureLimit());
+        Assertions.assertEquals(7, settings.dmLimitPerRecipientPerMinute());
+        Assertions.assertEquals(40, settings.dmLimitPerRecipientPerHour());
+        Assertions.assertEquals(90, settings.dmLimitGlobalPerMinute());
     }
 }

@@ -29,6 +29,13 @@ import java.util.List;
  *                                boxed, and so deliberately not {@code @Required}, because an absent
  *                                key must be distinguishable from an explicit {@code false} — see
  *                                {@link #commandsEnabled()}
+ * @param dmFailureLimit          undeliverable DMs in a row allowed before DMs to that Discord user are
+ *                                paused; boxed for the same reason as {@code commandsEnabled}, since
+ *                                {@code 0} is meaningful (pause on the first failure) and an absent key must
+ *                                not read as it — see {@link #resolvedDmFailureLimit()}
+ * @param dmLimitPerRecipientPerMinute most DMs one Discord user is sent per minute
+ * @param dmLimitPerRecipientPerHour   most DMs one Discord user is sent per hour
+ * @param dmLimitGlobalPerMinute       most DMs the bot sends per minute in total
  */
 @ConfigSerializable
 public record DiscordSettings(
@@ -55,7 +62,19 @@ public record DiscordSettings(
         long linkCodeExpirySeconds,
 
         @Setting("commands-enabled")
-        @Nullable Boolean commandsEnabled
+        @Nullable Boolean commandsEnabled,
+
+        @Setting("dm-failure-limit")
+        @Nullable Integer dmFailureLimit,
+
+        @Setting("dm-limit-per-recipient-per-minute")
+        int dmLimitPerRecipientPerMinute,
+
+        @Setting("dm-limit-per-recipient-per-hour")
+        int dmLimitPerRecipientPerHour,
+
+        @Setting("dm-limit-global-per-minute")
+        int dmLimitGlobalPerMinute
 ) {
 
     /** Discord's own "blurple", used when {@code embed-color} cannot be parsed. */
@@ -67,12 +86,35 @@ public record DiscordSettings(
     /** Used when {@code link-code-expiry-seconds} is absent or non-positive. Ten minutes. */
     public static final long DEFAULT_LINK_CODE_EXPIRY_SECONDS = 600L;
 
+    /** Used when {@code dm-failure-limit} is absent or negative: the third failure in a row pauses. */
+    public static final int DEFAULT_DM_FAILURE_LIMIT = 2;
+
+    /** Used when {@code dm-limit-per-recipient-per-minute} is absent or non-positive. */
+    public static final int DEFAULT_DM_PER_RECIPIENT_PER_MINUTE = 5;
+
+    /** Used when {@code dm-limit-per-recipient-per-hour} is absent or non-positive. */
+    public static final int DEFAULT_DM_PER_RECIPIENT_PER_HOUR = 30;
+
+    /** Used when {@code dm-limit-global-per-minute} is absent or non-positive. */
+    public static final int DEFAULT_DM_GLOBAL_PER_MINUTE = 120;
+
     public DiscordSettings {
         if (deliveryTimeoutSeconds <= 0) {
             deliveryTimeoutSeconds = DEFAULT_DELIVERY_TIMEOUT_SECONDS;
         }
         if (linkCodeExpirySeconds <= 0) {
             linkCodeExpirySeconds = DEFAULT_LINK_CODE_EXPIRY_SECONDS;
+        }
+        // No "unlimited": a non-positive limit is a mistake or an absent key, never a request to let the
+        // bot DM without bound — which is what got it quarantined.
+        if (dmLimitPerRecipientPerMinute <= 0) {
+            dmLimitPerRecipientPerMinute = DEFAULT_DM_PER_RECIPIENT_PER_MINUTE;
+        }
+        if (dmLimitPerRecipientPerHour <= 0) {
+            dmLimitPerRecipientPerHour = DEFAULT_DM_PER_RECIPIENT_PER_HOUR;
+        }
+        if (dmLimitGlobalPerMinute <= 0) {
+            dmLimitGlobalPerMinute = DEFAULT_DM_GLOBAL_PER_MINUTE;
         }
     }
 
@@ -82,6 +124,17 @@ public record DiscordSettings(
      * <p>{@code false} leaves {@code /link} registered, so a server that wants Discord as a delivery
      * medium only can have that without also exposing mail sending from Discord.
      */
+    /**
+     * How many undeliverable DMs in a row a Discord user may cost the bot before DMs to them are paused;
+     * the pause happens when the count <em>exceeds</em> this. {@code 0} is honoured, so the first failure
+     * pauses, and an absent or negative value means {@link #DEFAULT_DM_FAILURE_LIMIT}.
+     */
+    public int resolvedDmFailureLimit() {
+        return this.dmFailureLimit == null || this.dmFailureLimit < 0
+                ? DEFAULT_DM_FAILURE_LIMIT
+                : this.dmFailureLimit;
+    }
+
     public boolean resolvedCommandsEnabled() {
         return this.commandsEnabled == null || this.commandsEnabled;
     }
