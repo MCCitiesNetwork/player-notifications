@@ -8,6 +8,7 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import io.github.md5sha256.playernotifications.paper.inbox.InboxRouter;
 import io.github.md5sha256.playernotifications.paper.localisation.MessageKeys;
+import io.github.md5sha256.playernotifications.paper.mail.MailCooldown;
 import io.github.md5sha256.playernotifications.paper.mail.MailFormatting;
 import io.github.md5sha256.playernotifications.paper.mail.MailNotifier;
 import io.github.md5sha256.playernotifications.paper.mail.MailRecipients;
@@ -24,6 +25,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
 
+import java.time.Duration;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -53,6 +55,13 @@ public final class MailCommand {
      */
     public static final String SEND_PERMISSION = "playernotifications.command.mail.send";
 
+    /**
+     * Skips {@code mail-send-cooldown-seconds}. Default {@code op}. In game only: a Discord-originated
+     * send never bypasses, because its sender may be offline and Bukkit cannot evaluate an offline
+     * player's permissions.
+     */
+    public static final String BYPASS_COOLDOWN_PERMISSION = "playernotifications.command.mail.send.bypass-cooldown";
+
     public static final String DESCRIPTION = "Read and send mail";
 
     private static final String PAGE_ARGUMENT = "page";
@@ -68,7 +77,8 @@ public final class MailCommand {
                                                                  @NotNull Plugin plugin,
                                                                  @NotNull InboxRouter mailRouter,
                                                                  @NotNull MailSender mailSender,
-                                                                 @NotNull MailNotifier mailNotifier) {
+                                                                 @NotNull MailNotifier mailNotifier,
+                                                                 @NotNull MailCooldown mailCooldown) {
         return Commands.literal("mail")
                 .requires(source -> source.getSender().hasPermission(PERMISSION))
                 .executes(context -> run(messages, context, player -> mailRouter.openInbox(player, 1)))
@@ -87,13 +97,14 @@ public final class MailCommand {
                                         player, IntegerArgumentType.getInteger(context, INDEX_ARGUMENT))))))
                 .then(Commands.literal("clear")
                         .executes(context -> run(messages, context, mailRouter::clearInChat)))
-                .then(sendNode(messages, plugin, mailSender, mailNotifier))
+                .then(sendNode(messages, plugin, mailSender, mailNotifier, mailCooldown))
                 .build();
     }
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> sendNode(
             @NotNull MessageContainer messages, @NotNull Plugin plugin,
-            @NotNull MailSender mailSender, @NotNull MailNotifier mailNotifier) {
+            @NotNull MailSender mailSender, @NotNull MailNotifier mailNotifier,
+            @NotNull MailCooldown mailCooldown) {
         return Commands.literal("send")
                 .requires(source -> source.getSender().hasPermission(SEND_PERMISSION))
                 .then(Commands.argument(PLAYER_ARGUMENT, StringArgumentType.word())
@@ -102,7 +113,8 @@ public final class MailCommand {
                             return builder.buildFuture();
                         })
                         .then(Commands.argument(MESSAGE_ARGUMENT, StringArgumentType.greedyString())
-                                .executes(context -> send(messages, context, plugin, mailSender, mailNotifier))));
+                                .executes(context -> send(messages, context, plugin, mailSender, mailNotifier,
+                                        mailCooldown))));
     }
 
     /**
@@ -112,23 +124,38 @@ public final class MailCommand {
      *
      * <p>The tag resolver is built <b>here</b>, on the command thread, rather than inside the async task:
      * it reads the sender's permissions, and Bukkit's permission state belongs to the main thread. The
-     * resolved {@code TagResolver} is then just data the task closes over.
+     * resolved {@code TagResolver} is then just data the task closes over. The cooldown bypass is read
+     * here for the same reason.
+     *
+     * <p>The cooldown is checked only once the mail is known to be valid, so a mistyped name does not
+     * cost the sender their wait, and before it is stored, so a refused send leaves no mail and no notice.
      */
     private static int send(@NotNull MessageContainer messages,
                             @NotNull CommandContext<CommandSourceStack> context, @NotNull Plugin plugin,
-                            @NotNull MailSender mailSender, @NotNull MailNotifier mailNotifier) {
+                            @NotNull MailSender mailSender, @NotNull MailNotifier mailNotifier,
+                            @NotNull MailCooldown mailCooldown) {
         String name = StringArgumentType.getString(context, PLAYER_ARGUMENT);
         String message = StringArgumentType.getString(context, MESSAGE_ARGUMENT);
         CommandSender sender = context.getSource().getSender();
         UUID senderId = sender instanceof Player player ? player.getUniqueId() : MailSender.SERVER_SENDER;
         String senderName = sender instanceof Player player ? player.getName() : MailSender.SERVER_NAME;
         TagResolver allowedTags = MailFormatting.resolverFor(sender::hasPermission);
+        boolean bypassCooldown = sender.hasPermission(BYPASS_COOLDOWN_PERMISSION);
 
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             MailRecipients.Result result = MailRecipients.resolve(name, message,
                     MailCommand::resolveRecipient, raw -> MailFormatting.sanitize(raw, allowedTags));
             switch (result) {
                 case MailRecipients.Result.Ok ok -> {
+                    Duration wait = bypassCooldown ? Duration.ZERO : mailCooldown.tryAcquire(senderId);
+                    if (!wait.isZero()) {
+                        long seconds = MailCooldown.secondsRoundedUp(wait);
+                        sender.sendMessage(seconds == 1
+                                ? messages.messageFor(MessageKeys.MAIL_SEND_COOLDOWN_ONE)
+                                : messages.messageFor(MessageKeys.MAIL_SEND_COOLDOWN,
+                                        MessageContainer.value("seconds", String.valueOf(seconds))));
+                        return;
+                    }
                     mailSender.send(senderId, senderName, ok.recipient(), ok.message());
                     sender.sendMessage(messages.messageFor(MessageKeys.MAIL_SENT,
                             MessageContainer.value("recipient", name)));

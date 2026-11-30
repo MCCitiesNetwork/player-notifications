@@ -7,6 +7,7 @@ import org.spongepowered.configurate.yaml.YamlConfigurationLoader;
 
 import java.io.BufferedReader;
 import java.io.StringReader;
+import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -122,5 +123,45 @@ class PluginSettingsTest {
                 delivery-batch-size: -1
                 """);
         assertEquals(200, settings.deliveryBatchSize());
+    }
+
+    @Test
+    void readsMailSendCooldown() throws Exception {
+        PluginSettings settings = load("""
+                default-media:
+                  - chat
+                mail-send-cooldown-seconds: 30
+                """);
+        assertEquals(Duration.ofSeconds(30), settings.resolvedMailSendCooldown());
+    }
+
+    @Test
+    void absentMailSendCooldownFallsBackToDefaultRatherThanOff() throws Exception {
+        // An absent key must not read as 0: that would silently turn the cooldown off on upgrade.
+        PluginSettings settings = load("""
+                default-media:
+                  - chat
+                """);
+        assertEquals(Duration.ofSeconds(15), settings.resolvedMailSendCooldown());
+    }
+
+    @Test
+    void zeroMailSendCooldownTurnsItOff() throws Exception {
+        PluginSettings settings = load("""
+                default-media:
+                  - chat
+                mail-send-cooldown-seconds: 0
+                """);
+        assertEquals(Duration.ZERO, settings.resolvedMailSendCooldown());
+    }
+
+    @Test
+    void negativeMailSendCooldownFallsBackToDefault() throws Exception {
+        PluginSettings settings = load("""
+                default-media:
+                  - chat
+                mail-send-cooldown-seconds: -5
+                """);
+        assertEquals(Duration.ofSeconds(15), settings.resolvedMailSendCooldown());
     }
 }

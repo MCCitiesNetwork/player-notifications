@@ -29,3 +29,9 @@ inbox-page-size: 7
 # Clamped to 1..1000. Raise it for very large audiences on a fast database; lower it if a
 # chunk's lookup is slow. Default 200.
 delivery-batch-size: 200
+
+# How many seconds a player must wait between two /mail send, in game or from Discord.
+# Every mail notifies its recipient on the media they chose, Discord DM included, so without a gap
+# one player could make the Discord bot spam another. 0 turns the cooldown off.
+# Ops skip it with playernotifications.command.mail.send.bypass-cooldown. Default 15.
+mail-send-cooldown-seconds: 15

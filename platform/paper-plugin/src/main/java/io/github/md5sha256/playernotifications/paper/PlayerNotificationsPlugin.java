@@ -40,6 +40,7 @@ import io.github.md5sha256.playernotifications.paper.customtype.CustomNotificati
 import io.github.md5sha256.playernotifications.paper.customtype.CustomTypeRegistrar;
 import io.github.md5sha256.playernotifications.paper.localisation.TypeNames;
 import io.github.md5sha256.playernotifications.paper.mail.MailChatRow;
+import io.github.md5sha256.playernotifications.paper.mail.MailCooldown;
 import io.github.md5sha256.playernotifications.paper.mail.MailNotifier;
 import io.github.md5sha256.playernotifications.paper.mail.MailRenderer;
 import io.github.md5sha256.playernotifications.paper.mail.MailSender;
@@ -75,6 +76,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
@@ -151,6 +153,15 @@ public final class PlayerNotificationsPlugin extends JavaPlugin {
     @NotNull
     public AccountLinkRegistry accountLinkRegistry() {
         return this.accountLinkRegistry;
+    }
+
+    /**
+     * The per-sender {@code /mail send} cooldown, shared by in-game and Discord mail so that one sender
+     * has one cooldown whichever way they send. Reloaded in place.
+     */
+    @NotNull
+    public MailCooldown mailCooldown() {
+        return this.mailCooldown;
     }
 
     @NotNull
@@ -272,6 +283,7 @@ public final class PlayerNotificationsPlugin extends JavaPlugin {
         }
 
         this.accountLinkRegistry = new AccountLinkRegistry();
+        this.mailCooldown = new MailCooldown(pluginSettings.resolvedMailSendCooldown(), Clock.systemUTC());
         this.sinkRegistry = new NotificationSinkRegistry();
         this.sinkRegistry.registerSink(new ChatSink(this));
         this.sinkRegistry.registerSink(new DialogSink(this));
@@ -388,6 +400,7 @@ public final class PlayerNotificationsPlugin extends JavaPlugin {
     private InboxRouter inboxRouter;
     private InboxRouter mailRouter;
     private MailNotifier mailNotifier;
+    private MailCooldown mailCooldown;
 
     private void warnAboutUnmappedCategoryTypes() {
         var unmapped = this.categories.typesWithNoPayloadMapping(this.notificationService.dataTypeRegistry());
@@ -469,7 +482,8 @@ public final class PlayerNotificationsPlugin extends JavaPlugin {
                     List.of("notifs")
             );
             event.registrar().register(
-                    MailCommand.create(this.messages, this, this.mailRouter, mailSender, this.mailNotifier),
+                    MailCommand.create(this.messages, this, this.mailRouter, mailSender, this.mailNotifier,
+                            this.mailCooldown),
                     MailCommand.DESCRIPTION
             );
             event.registrar().register(
@@ -531,6 +545,7 @@ public final class PlayerNotificationsPlugin extends JavaPlugin {
         this.joinDeliveryListener.reloadSettings(
                 newSettings.deliverOnJoin(), newSettings.joinDeliveryDelaySeconds());
         this.inboxPageSize = newSettings.inboxPageSize();
+        this.mailCooldown.setCooldown(newSettings.resolvedMailSendCooldown());
         this.inboxRouter.reloadPageSize(newSettings.inboxPageSize());
         this.mailRouter.reloadPageSize(newSettings.inboxPageSize());
         reschedulePruneTask(newSettings.pruneIntervalSeconds());

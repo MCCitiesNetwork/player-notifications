@@ -1,9 +1,13 @@
 package io.github.md5sha256.playernotifications.paper;
 
+import io.github.md5sha256.playernotifications.paper.mail.MailCooldown;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.configurate.objectmapping.ConfigSerializable;
 import org.spongepowered.configurate.objectmapping.meta.Required;
 import org.spongepowered.configurate.objectmapping.meta.Setting;
 
+import java.time.Duration;
 import java.util.List;
 
 /**
@@ -21,6 +25,8 @@ import java.util.List;
  *                             async tick" rather than falling back to a default
  * @param inboxPageSize        how many inbox entries {@code /notifications} shows per page, clamped to
  *                             {@code 1..20}
+ * @param mailSendCooldownSeconds the minimum gap between two mails from one sender; read it through
+ *                             {@link #resolvedMailSendCooldown()}, which applies the default
  */
 @ConfigSerializable
 public record PluginSettings(
@@ -50,7 +56,10 @@ public record PluginSettings(
         int inboxPageSize,
 
         @Setting("delivery-batch-size")
-        int deliveryBatchSize
+        int deliveryBatchSize,
+
+        @Setting("mail-send-cooldown-seconds")
+        @Nullable Long mailSendCooldownSeconds
 ) {
 
     private static final long DEFAULT_PRUNE_INTERVAL_SECONDS = 3600L;
@@ -84,5 +93,21 @@ public record PluginSettings(
         deliveryBatchSize = deliveryBatchSize <= 0
                 ? DEFAULT_DELIVERY_BATCH_SIZE
                 : Math.min(deliveryBatchSize, MAX_DELIVERY_BATCH_SIZE);
+    }
+
+    /**
+     * The minimum gap between two mails from one sender: {@code mail-send-cooldown-seconds}, {@code 0}
+     * meaning no cooldown, and an absent or negative value meaning
+     * {@link MailCooldown#DEFAULT_COOLDOWN}.
+     *
+     * <p>The component is a boxed, nullable {@code Long} for exactly this method's sake. A primitive
+     * reads an absent key as {@code 0}, and here {@code 0} means "off", so a {@code settings.yml} from
+     * before this key existed would silently lose the cooldown on upgrade.
+     */
+    public @NotNull Duration resolvedMailSendCooldown() {
+        if (this.mailSendCooldownSeconds == null || this.mailSendCooldownSeconds < 0) {
+            return MailCooldown.DEFAULT_COOLDOWN;
+        }
+        return Duration.ofSeconds(this.mailSendCooldownSeconds);
     }
 }

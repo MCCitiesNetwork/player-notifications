@@ -73,6 +73,9 @@ mail:
   blank-message: '<prefix> <red>Mail cannot be blank.</red>'
   # <max>
   message-too-long: '<prefix> <red>Mail must be at most</red> <white><max></white> <red>characters.</red>'
+  # The mail-send-cooldown-seconds wait. <seconds>
+  send-cooldown: '<prefix> <red>You are sending mail too quickly. Try again in</red> <white><seconds></white> <red>seconds.</red>'
+  send-cooldown-one: '<prefix> <red>You are sending mail too quickly. Try again in</red> <white>1</white> <red>second.</red>'
   row:
     # One row of /mail list. Assembled from these three keys in order, and never prefixed — the
     # listing's header carried the brand mark already.

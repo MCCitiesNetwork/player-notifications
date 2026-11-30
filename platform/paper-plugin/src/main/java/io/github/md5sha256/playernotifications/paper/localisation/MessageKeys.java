@@ -43,6 +43,8 @@ public final class MessageKeys {
     public static final String MAIL_UNKNOWN_PLAYER = "mail.unknown-player";
     public static final String MAIL_BLANK_MESSAGE = "mail.blank-message";
     public static final String MAIL_MESSAGE_TOO_LONG = "mail.message-too-long";
+    public static final String MAIL_SEND_COOLDOWN = "mail.send-cooldown";
+    public static final String MAIL_SEND_COOLDOWN_ONE = "mail.send-cooldown-one";
     public static final String MAIL_ROW_PREFIX = "mail.row.prefix";
     public static final String MAIL_ROW_SENDER = "mail.row.sender";
     public static final String MAIL_ROW_CONTENT_UNREAD = "mail.row.content-unread";

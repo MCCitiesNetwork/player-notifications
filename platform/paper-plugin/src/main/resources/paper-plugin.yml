@@ -67,6 +67,12 @@ permissions:
   playernotifications.command.mail.send:
     description: Send mail with /mail send.
     default: true
+  # Skips the mail-send-cooldown-seconds wait between two sends. Applies in game only: a send from
+  # Discord never bypasses, since its sender may be offline and an offline player's permissions cannot
+  # be checked.
+  playernotifications.command.mail.send.bypass-cooldown:
+    description: Send mail without waiting out mail-send-cooldown-seconds.
+    default: op
   # One node per MiniMessage tag group in /mail send. All of them are op: a formatted mail is
   # something an operator opts a rank into, cosmetic tags included. The split is fine-grained so a
   # server can grant exactly the cosmetic groups (color, decoration, gradient, rainbow, reset,
