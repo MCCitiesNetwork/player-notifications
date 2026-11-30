@@ -74,7 +74,8 @@ Dependency direction **platform → core → api**; `api` depends only on Paper.
   - `api.processor` — `NotificationProcessor<T>` (one target per call, `RETAIN`/`MARK_SEEN`),
     `NotificationProcessorBuilder`, `FixedDelayProcessor`.
   - `api.render` — `RenderableNotification` (Component title+body, **no Player/Audience**),
-    `NotificationRenderer<T>`, `NotificationSink` (`DELIVERED`/`UNREACHABLE`/`UNSUPPORTED`),
+    `NotificationRenderer<T>`, `NotificationSink` (`DELIVERED`/`UNREACHABLE`/`UNSUPPORTED`; default
+    `resume` — empty = the medium never pauses),
     `NotificationPreferences` (`SILENCED_MEDIUM = "none"`, not a sink; `isMuted` default `false`),
     `RenderingProcessor<T>`, sinks `ChatSink`/`DialogSink`.
   - `api.category`, `api.link` (`AccountLinkProvider`/`Registry`, on the plugin, not the service),
@@ -88,7 +89,8 @@ Dependency direction **platform → core → api**; `api` depends only on Paper.
 - **`platform:essentials-mail-converter`** — one-shot EssentialsX mail import.
 
 **"Silence" ≠ "mute"**: a silence is a standing per-type `{none}` choice; a mute is a temporary
-player-level switch. Keep the words apart on every surface.
+player-level switch. Keep the words apart on every surface. A third word, **resume**, lifts a pause a
+*medium* imposed (`NotificationSink#resume`); it is neither.
 
 ### Build conventions (`buildSrc/src/main/kotlin/`)
 
@@ -158,7 +160,7 @@ Preference resolution, `preferredMedia(player, dataType)`: exact rows → `*` ro
 | Per-type delivery defaults | `delivery-defaults.yml` overrides `default-media` per type, below all player rows; `[none]` = opt-in; empty list and `*` key rejected. | `2026-09-04-per-type-delivery-defaults-design.md` |
 | Discord adapter | `discord-dm` sink, own JDA bot/token/schema; DiscordSRV is a link source only. `DiscordBot.shutdown` **must block**. Verify relocation with `unzip -l` after dependency bumps. | `2026-07-29-discord-adapter-design.md`, `2026-07-30-module-owned-discord-schema-design.md` |
 | Discord linking | `/notifications link discord` → `/link <code>` to the bot; `AccountLinkRegistry`, no module-owned command. | `2026-07-30-embedded-discord-linking-design.md`, `2026-07-30-account-link-subcommand-design.md` |
-| Discord DM limits | Anti-quarantine. Only Discord's permanent refusals (50007/10013) count; past `dm-failure-limit` consecutive ones a Discord id is **paused** (`DiscordDmFailure`, module V2): no Discord request at all until `/notifications link discord resume`, which leaves the count at the limit (one failure re-pauses). Relink does not clear it. Paused players are told in chat, on join and in `status` — only where the resume command exists. In-memory, non-blocking `DiscordDmBudget` (per recipient per min/hour, global per min); over budget = `UNREACHABLE`. Failure store down = no send. | `2026-11-30-discord-dm-spam-hardening-design.md` |
+| Discord DM limits | Anti-quarantine. Only Discord's permanent refusals (50007/10013) count; past `dm-failure-limit` consecutive ones a Discord id is **paused** (`DiscordDmFailure`, module V2): no Discord request at all until `/notifications resume discord-dm` (`DiscordDmSink#resume` → `DiscordDmPauseControl`, resolved through the whole link chain, so DiscordSRV-only servers too), which leaves the count at the limit (one failure re-pauses). Relink does not clear it. Paused players are told in chat, on join and in `link discord status`. In-memory, non-blocking `DiscordDmBudget` (per recipient per min/hour, global per min); over budget = `UNREACHABLE`. Failure store down = no send. | `2026-11-30-discord-dm-spam-hardening-design.md` |
 | Discord slash commands | `/mail`, `/notifications` from Discord. **Only `SlashCommandRegistrar` may call `updateCommands` / own `onReady`.** | `2026-08-20-discord-slash-commands-design.md` |
 | Mail | `mail` dataType, stored never delivered (RETAIN processor), no expiry, MiniMessage sanitized at send time per 15 `…mail.format.*` perms (all `default: op`). Per-sender `MailCooldown` (`plugin.mailCooldown()`) shared with Discord `/mail send`, checked after validation and before storing; `…mail.send.bypass-cooldown` (op) in game only. | `2026-08-10-first-party-mail-design.md`, `2026-08-20-console-mail-and-minimessage-design.md` |
 | Mail arrival notice | `MailNotifier`: sender + 100-char preview via sinks, recognised by identity marker (must render as nothing). Never enqueued. | `2026-08-30-mail-arrival-notice-sender-design.md` |
@@ -186,8 +188,9 @@ Brigadier via `LifecycleEvents.COMMANDS` (no `commands:` block). Blocking work r
 
 - `/notifications` (`/notifs`) — inbox filter picker. `list [page]`, `read|delete <entry>`, `clear`.
 - `/notifications preferences [media|types|mute|unmute]`; `mute`/`unmute` also at top level (immediate).
-- `/notifications link [provider] [status|resume]`, `unlink [provider]` — `…command.link`. `resume` is
-  `AccountLinkProvider#resume` (default empty → `link.resume-unsupported`).
+- `/notifications resume <medium>` — lifts a pause the medium imposed, via `MediumResumeDispatcher`
+  (unknown medium / unsupported / throwing sink each get a reply).
+- `/notifications link [provider] [status]`, `unlink [provider]` — `…command.link`.
 - `/notifications send <player> <type> <content> [--transient] [--bypass]` — `…command.send`, op.
 - `/notifications test [message]` — `…command.test`; `reload` — `…command.reload`, console-usable,
   does not reload `database.yml`.
@@ -264,7 +267,7 @@ None of these manual checklists has been run, except where the row says otherwis
 | Inbox | `2026-08-07-notification-inbox.md` | 8 |
 | Filtered inbox | `2026-08-23-filtered-inbox.md` | 6 |
 | Mail | `2026-08-10-first-party-mail.md` | 4 |
-| Discord DM spam hardening | `2026-11-30-discord-dm-spam-hardening.md` | 9 (incl. `DiscordDmPauseJoinListener`, the paused chat line, real 50007 mapping) |
+| Discord DM spam hardening | `2026-11-30-discord-dm-spam-hardening.md` | 9 (incl. `DiscordDmPauseJoinListener`, the paused chat line, the `/notifications resume` node, real 50007 mapping, a DiscordSRV-only server) |
 | Console mail / MiniMessage | `2026-08-20-console-mail-and-minimessage.md` | 3 |
 | Global mute | `2026-08-20-global-mute.md` | — |
 | Immediate delivery API | `2026-11-19-immediate-delivery-api.md` | 3 — **partly run 2026-11-19**: batched `/notifications send` and `/broadcast --persistent` (online, offline-unread, join push, mute, offline Discord DM) verified; the API methods called from another plugin, transient API sends and LuckPerms `--offline` not |
@@ -286,5 +289,4 @@ listeners, `LuckPermsPermissionLookup`.
 - `MAX(id)+1` target ids aren't concurrency-safe. Inbox size is unbounded.
 - Stale `essentials-mail` preference rows and rows for removed categories are kept.
 - No admin commands (stuck mute or link needs a manual `DELETE`); no link-attempt rate limiting.
-- A DiscordSRV-only server (no `embedded`) has no resume command: a paused Discord id needs
-  `DELETE FROM DiscordDmFailure WHERE discordId = …`. The DM budget is per server and resets on restart.
+- The Discord DM budget is per server and resets on restart.

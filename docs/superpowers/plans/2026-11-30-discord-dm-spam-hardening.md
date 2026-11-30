@@ -594,9 +594,13 @@ use `debug` before changing code.
    `mail-send-cooldown-seconds: 0` and that account's mail preference set to `discord-dm`. Expect at most
    five DMs. Then set the cooldown back to 15, run `/notifications reload`, and send twice quickly. Expect
    the cooldown message.
-9. Run `/notifications link nonexistent resume`. Expect the unavailable message.
+9. Run `/notifications resume telegraph` and expect the unknown-medium message. Run
+   `/notifications resume chat` and expect "Chat has nothing to resume".
+10. With `link-providers: [discordsrv]` only, and a player linked through DiscordSRV: repeat steps 2–6.
+    Expect the pause, the reminders and `/notifications resume discord-dm` to work, while
+    `/notifications link discord` reports linking unavailable.
 
-- [ ] Run checks 1–9 and record the results in `CLAUDE.md`'s "Unverified on a live server" table: a new row
+- [ ] Run checks 1–10 and record the results in `CLAUDE.md`'s "Unverified on a live server" table: a new row
   for this feature, partly run where applicable.
 - [ ] `CLAUDE.md` changes:
   - **Features table:** add a row "Discord DM limits | 3rd consecutive 50007/10013 pauses a Discord id
