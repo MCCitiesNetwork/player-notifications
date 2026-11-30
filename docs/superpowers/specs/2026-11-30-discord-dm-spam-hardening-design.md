@@ -36,7 +36,8 @@ DMs without acting.
 
 ## Design
 
-Four changes. All but the cooldown and the `resume` hook live in `platform:discord-adapter`.
+Four changes. All but the cooldown and the `/notifications resume` command live in
+`platform:discord-adapter`.
 
 ### 1. Failure tracking and auto-pause (adapter)
 
@@ -122,40 +123,51 @@ at the recipient whoever sends), and operator or API fan-out.
 
 ### 3. Re-enabling, and telling the player (adapter + API + host)
 
-**API (additive, binary compatible):** `AccountLinkProvider` gains
+**On the medium, not the link.** A pause belongs to a *delivery medium* (the `discord-dm` sink), not to
+an account link, so the way back hangs off the sink registry. An earlier cut put `resume` on
+`AccountLinkProvider` as `/notifications link discord resume`. That tied the command to the `discord` link
+provider, which is registered only when `embedded` is in `link-providers`, so a DiscordSRV-only server could
+pause a user and offer no way back. On the sink, the command exists wherever the medium does, whatever
+supplies the links.
+
+**API (additive, binary compatible):** `NotificationSink` gains
 
 ```java
-/** Re-enables delivery to the linked account after the provider paused it. Empty = not supported. */
+/** Re-enables delivery after this medium paused it. Empty = this medium never pauses. */
 default @NotNull Optional<Component> resume(@NotNull UUID playerUuid) { return Optional.empty(); }
 ```
 
-**Host:** `AccountLinkDispatcher.Action.RESUME`, the node `/notifications link <provider> resume` beside
-`status` (same `…command.link` permission, same async dispatch), and the message key
-`link.resume-unsupported` (with `<name>`) for an empty result.
+**Host:** `/notifications resume <medium>` (e.g. `/notifications resume discord-dm`), under the root
+`…command.preferences` permission and run off the main thread, with tab completion over the registered
+media. The logic lives in `paper.command.MediumResumeDispatcher`, which is unit tested the way
+`AccountLinkDispatcher` is: an unknown medium → `notifications.resume-unknown-medium` (`<medium>`), an
+empty result → `notifications.resume-unsupported` (`<name>`), and a throwing sink → `common.error`.
+"Resume" is a third word beside *silence* and *mute*: a mute is player-wide and temporary, a silence is a
+per-type preference, and a resume lifts a pause the medium imposed.
 
-**Adapter:** `DiscordAccountLinkProvider.resume` → `DiscordDmPauseControl.resume(UUID)`, a new class
-rather than more methods on `DiscordLinkFlow`: pausing is about delivery, not linking, and the flow's
-constructor and tests stay untouched. It resolves the Discord id through the **chain**
-(`ChainedDiscordAccountProvider`), not the embedded store, so a player linked only through DiscordSRV can
-resume too. Replies (hardcoded, as all module text is):
+**Adapter:** `DiscordDmSink.resume` → `DiscordDmPauseControl.resume(UUID)`, a separate class rather than
+more methods on `DiscordLinkFlow` or the sink: pausing is about delivery, not linking, and keeping the
+replies in one tested place keeps the sink's own tests about delivery. It resolves the Discord id through
+the **chain** (`ChainedDiscordAccountProvider`), not the embedded store, so a player linked only through
+DiscordSRV can resume too. Replies (hardcoded, as all module text is):
 
 - Not linked → "Your account is not linked to Discord."
 - Not paused → "Discord DMs are already on."
 - Paused → `resume(id, limit)` → "Discord DMs are back on. If the bot still can't message you — DMs
   closed, bot blocked, or you've left the server's Discord — they will pause again."
 
-**Telling the player** (otherwise a pause is invisible):
+**Telling the player** (otherwise a pause is invisible). Every reminder names
+`DiscordDmPauseControl.RESUME_COMMAND`, `/notifications resume discord-dm`:
 
-- `status` appends `DiscordDmPauseControl.pausedNotice` when the linked account is paused, naming
-  `/notifications link discord resume`.
+- Where the `discord` link provider exists, `link discord status` appends
+  `DiscordDmPauseControl.pausedNotice` while the linked account is paused.
 - When the sink pauses a user and that player is online, `pausedCallback` schedules one chat line on the
   main thread: "The bot couldn't DM your Discord account, so Discord DMs are paused. Fix it, then run
-  /notifications link discord resume."
+  /notifications resume discord-dm."
 - `DiscordDmPauseJoinListener` (a Bukkit listener registered by the module and unregistered in
   `shutdown`): on join, off the main thread, if the player resolves to a paused Discord id, the same line
   is sent once. The player can stop it by resuming, or by unlinking.
-- Both chat reminders exist only when the `discord` link provider is registered (`embedded` in
-  `link-providers`): elsewhere they would name a command that is not there, so a pause is only logged.
+- Both chat reminders are registered on every server: the command they name always exists.
 
 ### 4. Mail send cooldown (host)
 
@@ -188,7 +200,7 @@ per-sender limit is the one that also limits chat spam.
 ```yaml
 # Consecutive undeliverable DMs (DMs closed, bot blocked, account gone) allowed before the bot stops
 # DMing that Discord user. Exceeding it pauses DMs until the player runs
-# /notifications link discord resume. Default 2 (the third failure pauses).
+# /notifications resume discord-dm. Default 2 (the third failure pauses).
 dm-failure-limit: 2
 
 # Most DMs one Discord user receives per minute / per hour, and the bot sends in total per minute.
@@ -209,8 +221,8 @@ like `delivery-timeout-seconds`.
   `schema/DiscordSchemaMigrator` (V2 step); new `DiscordDmFailureStore`, `DatabaseDiscordDmFailureStore`,
   `DmFailureState`, `DiscordDmBudget`, `DiscordDmPauseControl`, `DiscordDmPauseJoinListener`, `schema/DiscordDmFailureMapper`,
   `schema/MariaDiscordDmFailureMapper`, `sql/discord/V2__discord_dm_failure.sql`.
-- **api:** `AccountLinkProvider` (`resume` default).
-- **host:** `AccountLinkDispatcher`, `NotificationsCommand`, `MailCommand`, `PluginSettings`,
+- **api:** `NotificationSink` (`resume` default).
+- **host:** new `paper/command/MediumResumeDispatcher`, `NotificationsCommand`, `MailCommand`, `PluginSettings`,
   `settings.yml`, `MessageKeys`, `messages.yml`, `paper-plugin.yml`, `PlayerNotificationsPlugin`; new
   `paper/mail/MailCooldown`. `DiscordMailService` (adapter) takes the cooldown.
 - `CLAUDE.md`: the Discord adapter row, settings, the new permission, and a "Discord DM limits" note.
@@ -234,10 +246,11 @@ like `delivery-timeout-seconds`.
 - `DatabaseDiscordDmFailureStoreTest` (Testcontainers): upsert counting, pause exactly past the limit,
   reset, `resume` leaving the count at the limit; and the migrator applying V2 over an existing V1.
 - `DiscordDmPauseControlTest`: the `resume` replies, resolution through the chain, `pausedNotice`;
-  `DiscordAccountLinkProviderTest`: the paused line in `status`.
+  `DiscordAccountLinkProviderTest`: the paused line in `status`; `DiscordDmSinkTest`: `resume` delegates.
 - `DiscordSettingsTest`: defaults and fallbacks for the four keys.
 - Host: `MailCooldownTest` (hermetic clock: allow, refuse with remaining time, `0` disables, reload
-  shortens), `AccountLinkDispatcherTest` (`RESUME`, empty → unsupported message), `PluginSettings` test
+  shortens), `MediumResumeDispatcherTest` (routing, unknown medium, empty → unsupported, a throwing sink
+  contained), `PluginSettings` test
   for the key, `MessageKeysTest` (automatic). `DiscordMailService`'s test: a cooldown refusal stores
   nothing and sends no notice.
 - **Live server (manual):** a real 50007 (close DMs from server members) pausing on the third
@@ -246,10 +259,6 @@ like `delivery-timeout-seconds`.
 
 ## Known limitations
 
-- **No resume command on a DiscordSRV-only server.** The `discord` link provider is registered only when
-  `embedded` is in `link-providers`, so on a server listing only `discordsrv` a paused user can be cleared
-  only by `DELETE FROM DiscordDmFailure WHERE discordId = …`. This fits the existing "no admin commands"
-  gap. Revisit if a DiscordSRV-only server is actually deployed.
 - **The budget is per server and resets on restart.** Several servers sharing one bot token each enforce
   their own budget, so the effective cap is that many times the configured one. Persisting a sliding
   window was judged not worth a database write per DM.

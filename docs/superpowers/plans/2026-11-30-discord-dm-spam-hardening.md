@@ -493,7 +493,7 @@ public DiscordDmSink(@NotNull DiscordAccountProvider accounts, @NotNull DiscordM
 - [ ] Implement steps 3–8 of the spec's `DiscordDmSink.deliver` exactly, in that order. Add a class
   javadoc paragraph saying which errors count and why it fails closed. Log at `info` on pause:
   "Discord user <id> (<player>) could not be DMed <n> times in a row; DMs to them are paused until
-  /notifications link discord resume". In `DiscordModule`, build
+  /notifications resume discord-dm". In `DiscordModule`, build
   `new DiscordDmBudget(settings.dmLimitPerRecipientPerMinute(), settings.dmLimitPerRecipientPerHour(), settings.dmLimitGlobalPerMinute(), Clock.systemUTC())`
   and `new DatabaseDiscordDmFailureStore(plugin.database(), Clock.systemUTC())` after the migration, and
   pass `settings.resolvedDmFailureLimit()`.
@@ -571,7 +571,7 @@ public final class DiscordDmPauseJoinListener implements Listener {
   exception. They are verified in Task 9.
 - [ ] Run the same command; expect PASS.
 - [ ] Run `./gradlew build`.
-- [ ] Commit `feat(discord): /notifications link discord resume and pause reminders`.
+- [ ] Commit `feat(discord): /notifications resume discord-dm and pause reminders`.
 
 ## Task 9: Live verification and docs
 
@@ -586,9 +586,9 @@ use `debug` before changing code.
    the chat line telling you to resume. Check `SELECT * FROM DiscordDmFailure`: count 3, `pausedAt` set.
 4. Run `/notifications test` again. Expect no Discord request: the log has no send failure.
 5. Rejoin. Expect the reminder line. `/notifications link discord status` shows the paused line.
-6. Re-allow DMs, then run `/notifications link discord resume` and expect "back on". Run
+6. Re-allow DMs, then run `/notifications resume discord-dm` and expect "back on". Run
    `/notifications test` and expect a DM, after which the row is deleted.
-7. Repeat step 2, run `/notifications link discord resume` again, then one `/notifications test`. Expect an immediate
+7. Repeat step 2, run `/notifications resume discord-dm` again, then one `/notifications test`. Expect an immediate
    re-pause.
 8. From a second account, send mail to the first one six times within a minute, with
    `mail-send-cooldown-seconds: 0` and that account's mail preference set to `discord-dm`. Expect at most
@@ -600,7 +600,7 @@ use `debug` before changing code.
   for this feature, partly run where applicable.
 - [ ] `CLAUDE.md` changes:
   - **Features table:** add a row "Discord DM limits | 3rd consecutive 50007/10013 pauses a Discord id
-    (`DiscordDmFailure`, module V2) until `/notifications link discord resume`, which leaves one failure of
+    (`DiscordDmFailure`, module V2) until `/notifications resume discord-dm`, which leaves one failure of
     slack; per-recipient/global in-memory DM budget, over budget = `UNREACHABLE`; per-sender mail cooldown
     shared with Discord | `2026-11-30-discord-dm-spam-hardening-design.md`".
   - **Configuration:** add `mail-send-cooldown-seconds` (nullable; `0` = off).
@@ -609,3 +609,99 @@ use `debug` before changing code.
   - **Mail row:** mention the cooldown and the `…mail.send.bypass-cooldown` perm.
 - [ ] Run `./gradlew build` (fresh, full).
 - [ ] Commit `docs: record Discord DM spam hardening`.
+
+---
+
+# Follow-up: resume on the medium, not the link
+
+Tasks 3 and 8 put `resume` on `AccountLinkProvider` (`/notifications resume discord-dm`). Because the
+`discord` link provider exists only when `embedded` is in `link-providers`, a DiscordSRV-only server could
+pause a user with no way back. The spec's section 3 now hangs `resume` off `NotificationSink`. These tasks
+move it there. `AccountLinkProvider#resume` never shipped (it only exists in `1.6.0-SNAPSHOT`), so removing
+it breaks no released API.
+
+## Task 10: `NotificationSink#resume` and `/notifications resume <medium>` (api + host)
+
+**Files:** modify `api/…/api/render/NotificationSink.java`, `…/paper/command/NotificationsCommand.java`,
+`PlayerNotificationsPlugin.java` (construct the dispatcher, pass it to `NotificationsCommand.create`),
+`MessageKeys.java`, `messages.yml`; create `…/paper/command/MediumResumeDispatcher.java` and its test.
+
+**Interfaces:**
+
+```java
+// NotificationSink
+default @NotNull Optional<Component> resume(@NotNull UUID playerUuid) { return Optional.empty(); }
+// MediumResumeDispatcher
+public MediumResumeDispatcher(@NotNull MessageContainer messages, @NotNull NotificationSinkRegistry sinks, @NotNull Logger logger);
+public @NotNull Component dispatch(@NotNull String mediumKey, @NotNull UUID playerUuid);
+public @NotNull Collection<String> suggestions();
+// MessageKeys
+NOTIFICATIONS_RESUME_UNKNOWN_MEDIUM = "notifications.resume-unknown-medium"; // <medium>
+NOTIFICATIONS_RESUME_UNSUPPORTED = "notifications.resume-unsupported";       // <name>
+```
+
+- [ ] Write the failing test `MediumResumeDispatcherTest` (`TestMessages.shipped()`, a real
+  `NotificationSinkRegistry`). It covers: a sink returning `Optional.of(text("resumed"))` → that reply,
+  with the player passed through; a medium nobody registered → a reply naming it with "no medium"; a sink
+  not overriding `resume` (e.g. `ChatSink`-like) → a reply naming its display name and "nothing to
+  resume"; a throwing sink → "went wrong", no exception; `suggestions()` = `registeredMedia()`.
+- [ ] Run `./gradlew :platform:paper-plugin:test --tests "*MediumResumeDispatcherTest"`. Expect it not to
+  compile, then FAIL against a stub that returns `Component.empty()`.
+- [ ] Implement. Add the default method with javadoc: a pause is the medium's own decision, empty means
+  it never pauses, and it is additive. Look the sink up with `getSink`, then `resume(uuid).orElseGet(unsupported)`
+  inside a try/catch that logs at warning and returns `common.error`. In `NotificationsCommand`, add
+  `.then(resumeNode(messages, resumeDispatcher, asyncExecutor))`: the literal `resume`, then a word argument
+  `medium` with suggestions from the dispatcher, executed through the same `run` + `reply` helpers that
+  the link nodes use. Add the YAML under `notifications:`:
+
+```yaml
+  # /notifications resume <medium>. <medium>
+  resume-unknown-medium: '<prefix> <red>There is no medium called</red> <white><medium></white><red>.</red>'
+  # <name>
+  resume-unsupported: '<prefix> <gold><name></gold> <yellow>has nothing to resume.</yellow>'
+```
+
+- [ ] Run `./gradlew :platform:paper-plugin:test`; expect PASS.
+- [ ] Run `./gradlew build`.
+- [ ] Commit `feat: /notifications resume <medium>`.
+
+## Task 11: Discord sink resumes; reminders everywhere (adapter)
+
+**Files:** modify `DiscordDmSink.java` (constructor takes a `DiscordDmPauseControl`, plus `resume`),
+`DiscordDmPauseControl.java` (`RESUME_COMMAND = "/notifications resume " + DiscordMedia.DM`),
+`DiscordAccountLinkProvider.java` (drop the `resume` override), `DiscordModule.java` (register the callback
+and join listener unconditionally); tests `DiscordDmSinkTest`, `DiscordAccountLinkProviderTest`.
+
+- [ ] Write the failing tests. In `DiscordDmSinkTest`, check that `resume` on a paused, linked player
+  unpauses and returns a present reply. In `DiscordAccountLinkProviderTest`, replace `resumeDelegates` with
+  "the link provider does not offer resume": `provider.resume(PLAYER)` is empty. Also assert that
+  `RESUME_COMMAND` is `/notifications resume discord-dm`.
+- [ ] Run `./gradlew :platform:discord-adapter:test --tests "*DiscordDmSinkTest" --tests "*DiscordAccountLinkProviderTest" --tests "*DiscordDmPauseControlTest"`.
+  Expect FAIL.
+- [ ] Implement. The sink's `resume` returns `Optional.of(pauses.resume(uuid))`. In `DiscordModule`, build
+  the pause control before the sink and pass it in; drop the `linkProviderRegistered` condition around the
+  `onPaused` callback and the join listener, and update the comment.
+- [ ] Run the same command; expect PASS.
+- [ ] Run `./gradlew build`.
+- [ ] Commit `feat(discord): resume paused DMs through the medium on every server`.
+
+## Task 12: Remove `resume` from account linking (api + host)
+
+**Files:** modify `AccountLinkProvider.java`, `AccountLinkDispatcher.java` (drop `Action.RESUME`),
+`NotificationsCommand.java` (drop the `link <provider> resume` node and its javadoc mention),
+`MessageKeys.java` and `messages.yml` (drop `link.resume-unsupported`), `AccountLinkDispatcherTest`.
+
+- [ ] Remove the `resume` assertions and the `resumeUnsupportedIsExplained` test from
+  `AccountLinkDispatcherTest`, then remove the production code. This is a deletion; the regression guard is
+  the suite still compiling and passing, plus `MessageKeysTest` checking keys both ways.
+- [ ] Run `./gradlew build`; expect PASS.
+- [ ] Commit `refactor(link): drop resume from account linking`.
+
+## Task 13: Docs
+
+- [ ] In `CLAUDE.md`, update the Discord DM limits row, the player-commands list (`/notifications resume
+  <medium>`, `link [provider] [status]`), `NotificationSink` in the API list, and Known gaps (drop the
+  DiscordSRV-only `DELETE`). Re-word Task 9's live checks to use `/notifications resume discord-dm`, and add
+  a check on a DiscordSRV-only server.
+- [ ] Run `./gradlew build`.
+- [ ] Commit `docs: resume on the medium`.
