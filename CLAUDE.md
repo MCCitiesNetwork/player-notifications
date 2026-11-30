@@ -117,7 +117,8 @@ reloadable: false
 - **Keys are kebab-case** (applies to every `@ConfigSerializable` here). A camelCase key silently
   deserializes to `null`; a null `expected-plugin-class` NPEs and aborts `onEnable`.
 - Modules may own schema over the host's pool: load scripts via **the module's own** class loader, guard
-  `addMapper` with `hasMapper`, and relocate MyBatis to the host prefix.
+  `addMapper` with `hasMapper`, and relocate MyBatis to the host prefix. The Discord adapter's chain
+  (`discord_schema_version`) is at V2 (`DiscordAccountLink`, `DiscordDmFailure`).
 
 ## Delivery
 
@@ -157,8 +158,9 @@ Preference resolution, `preferredMedia(player, dataType)`: exact rows → `*` ro
 | Per-type delivery defaults | `delivery-defaults.yml` overrides `default-media` per type, below all player rows; `[none]` = opt-in; empty list and `*` key rejected. | `2026-09-04-per-type-delivery-defaults-design.md` |
 | Discord adapter | `discord-dm` sink, own JDA bot/token/schema; DiscordSRV is a link source only. `DiscordBot.shutdown` **must block**. Verify relocation with `unzip -l` after dependency bumps. | `2026-07-29-discord-adapter-design.md`, `2026-07-30-module-owned-discord-schema-design.md` |
 | Discord linking | `/notifications link discord` → `/link <code>` to the bot; `AccountLinkRegistry`, no module-owned command. | `2026-07-30-embedded-discord-linking-design.md`, `2026-07-30-account-link-subcommand-design.md` |
+| Discord DM limits | Anti-quarantine. Only Discord's permanent refusals (50007/10013) count; past `dm-failure-limit` consecutive ones a Discord id is **paused** (`DiscordDmFailure`, module V2): no Discord request at all until `/notifications link discord resume`, which leaves the count at the limit (one failure re-pauses). Relink does not clear it. Paused players are told in chat, on join and in `status` — only where the resume command exists. In-memory, non-blocking `DiscordDmBudget` (per recipient per min/hour, global per min); over budget = `UNREACHABLE`. Failure store down = no send. | `2026-11-30-discord-dm-spam-hardening-design.md` |
 | Discord slash commands | `/mail`, `/notifications` from Discord. **Only `SlashCommandRegistrar` may call `updateCommands` / own `onReady`.** | `2026-08-20-discord-slash-commands-design.md` |
-| Mail | `mail` dataType, stored never delivered (RETAIN processor), no expiry, MiniMessage sanitized at send time per 15 `…mail.format.*` perms (all `default: op`). | `2026-08-10-first-party-mail-design.md`, `2026-08-20-console-mail-and-minimessage-design.md` |
+| Mail | `mail` dataType, stored never delivered (RETAIN processor), no expiry, MiniMessage sanitized at send time per 15 `…mail.format.*` perms (all `default: op`). Per-sender `MailCooldown` (`plugin.mailCooldown()`) shared with Discord `/mail send`, checked after validation and before storing; `…mail.send.bypass-cooldown` (op) in game only. | `2026-08-10-first-party-mail-design.md`, `2026-08-20-console-mail-and-minimessage-design.md` |
 | Mail arrival notice | `MailNotifier`: sender + 100-char preview via sinks, recognised by identity marker (must render as nothing). Never enqueued. | `2026-08-30-mail-arrival-notice-sender-design.md` |
 | Broadcast | `/broadcast` with `--perm --chain --persistent --offline --limit --type --bypass`. `--offline` needs `--persistent`, a `--perm`, and LuckPerms. `--limit 0` rejected. | `2026-08-21-broadcast-command-design.md`, `2026-08-29-persistent-offline-broadcast-design.md` |
 | Operator-defined types | `notification-types.yml`; one shared `CustomNotificationPayload`; withdraw with `unmapDataType`, **never** `unregisterPayloadMapping`. | `2026-08-30-operator-defined-notification-types-design.md` |
@@ -184,7 +186,8 @@ Brigadier via `LifecycleEvents.COMMANDS` (no `commands:` block). Blocking work r
 
 - `/notifications` (`/notifs`) — inbox filter picker. `list [page]`, `read|delete <entry>`, `clear`.
 - `/notifications preferences [media|types|mute|unmute]`; `mute`/`unmute` also at top level (immediate).
-- `/notifications link [provider] [status]`, `unlink [provider]` — `…command.link`.
+- `/notifications link [provider] [status|resume]`, `unlink [provider]` — `…command.link`. `resume` is
+  `AccountLinkProvider#resume` (default empty → `link.resume-unsupported`).
 - `/notifications send <player> <type> <content> [--transient] [--bypass]` — `…command.send`, op.
 - `/notifications test [message]` — `…command.test`; `reload` — `…command.reload`, console-usable,
   does not reload `database.yml`.
@@ -206,7 +209,11 @@ receiver); `settings.yml`, `categories.yml`, `database.yml` get `warnAboutMissin
 - `database.yml` — `url` (no `jdbc:`), `username`, `password`.
 - `settings.yml` — `prune-interval-seconds`, `default-media`, `deliver-on-join`,
   `join-delivery-delay-seconds`, `inbox-page-size` (1..20), `delivery-batch-size` (default 200, 1..1000,
-  ≤0 → default; applied on reload because reload rebuilds `NotificationDelivery`).
+  ≤0 → default; applied on reload because reload rebuilds `NotificationDelivery`),
+  `mail-send-cooldown-seconds` (default 15, `0` = off; a nullable `Long` so an absent key is not `0`).
+- `discord.yml` (module) — also `dm-failure-limit` (default 2, `0` valid, nullable for the same reason) and
+  `dm-limit-per-recipient-per-minute`/`-per-hour`/`dm-limit-global-per-minute` (5/30/120, ≤0 → default,
+  no "unlimited").
 - `categories.yml`, `type-names.yml`, `notification-types.yml`, `delivery-defaults.yml` — the last three
   are flat maps read with `childrenMap()` and excluded from missing-key warnings.
 - `defaults/` — generated, never read.
@@ -257,6 +264,7 @@ None of these manual checklists has been run, except where the row says otherwis
 | Inbox | `2026-08-07-notification-inbox.md` | 8 |
 | Filtered inbox | `2026-08-23-filtered-inbox.md` | 6 |
 | Mail | `2026-08-10-first-party-mail.md` | 4 |
+| Discord DM spam hardening | `2026-11-30-discord-dm-spam-hardening.md` | 9 (incl. `DiscordDmPauseJoinListener`, the paused chat line, real 50007 mapping) |
 | Console mail / MiniMessage | `2026-08-20-console-mail-and-minimessage.md` | 3 |
 | Global mute | `2026-08-20-global-mute.md` | — |
 | Immediate delivery API | `2026-11-19-immediate-delivery-api.md` | 3 — **partly run 2026-11-19**: batched `/notifications send` and `/broadcast --persistent` (online, offline-unread, join push, mute, offline Discord DM) verified; the API methods called from another plugin, transient API sends and LuckPerms `--offline` not |
@@ -278,3 +286,5 @@ listeners, `LuckPermsPermissionLookup`.
 - `MAX(id)+1` target ids aren't concurrency-safe. Inbox size is unbounded.
 - Stale `essentials-mail` preference rows and rows for removed categories are kept.
 - No admin commands (stuck mute or link needs a manual `DELETE`); no link-attempt rate limiting.
+- A DiscordSRV-only server (no `embedded`) has no resume command: a paused Discord id needs
+  `DELETE FROM DiscordDmFailure WHERE discordId = …`. The DM budget is per server and resets on restart.
