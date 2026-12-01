@@ -160,7 +160,7 @@ Preference resolution, `preferredMedia(player, dataType)`: exact rows → `*` ro
 | Per-type delivery defaults | `delivery-defaults.yml` overrides `default-media` per type, below all player rows; `[none]` = opt-in; empty list and `*` key rejected. | `2026-09-04-per-type-delivery-defaults-design.md` |
 | Discord adapter | `discord-dm` sink, own JDA bot/token/schema; DiscordSRV is a link source only. `DiscordBot.shutdown` **must block**. Verify relocation with `unzip -l` after dependency bumps. | `2026-07-29-discord-adapter-design.md`, `2026-07-30-module-owned-discord-schema-design.md` |
 | Discord linking | `/notifications link discord` → `/link <code>` to the bot; `AccountLinkRegistry`, no module-owned command. | `2026-07-30-embedded-discord-linking-design.md`, `2026-07-30-account-link-subcommand-design.md` |
-| Discord DM limits | Anti-quarantine. Only Discord's permanent refusals (50007/10013) count; past `dm-failure-limit` consecutive ones a Discord id is **paused** (`DiscordDmFailure`, module V2): no Discord request at all until `/notifications resume discord` (`DiscordDmSink#resume` → `DiscordDmPauseControl`, resolved through the whole link chain, so DiscordSRV-only servers too), which leaves the count at the limit (one failure re-pauses). Relink does not clear it. Paused players are told in chat, on join and in `link discord status`. In-memory, non-blocking `DiscordDmBudget` (per recipient per min/hour, global per min); over budget = `UNREACHABLE`. Failure store down = no send. | `2026-11-30-discord-dm-spam-hardening-design.md` |
+| Discord DM limits | Anti-quarantine. Only Discord's permanent refusals (50007/10013) count; the `dm-failure-limit`-th consecutive one (default 2: the 2nd) **pauses** a Discord id (`DiscordDmFailure`, module V2): no Discord request at all until `/notifications resume discord` (`DiscordDmSink#resume` → `DiscordDmPauseControl`, resolved through the whole link chain, so DiscordSRV-only servers too), which leaves the count one short of the limit (one failure re-pauses). Relink does not clear it. Paused players are told in chat, on join and in `link discord status`. In-memory, non-blocking `DiscordDmBudget` (per recipient per min/hour, global per min); over budget = `UNREACHABLE`. Failure store down = no send. | `2026-11-30-discord-dm-spam-hardening-design.md` |
 | Discord slash commands | `/mail`, `/notifications` from Discord. **Only `SlashCommandRegistrar` may call `updateCommands` / own `onReady`.** | `2026-08-20-discord-slash-commands-design.md` |
 | Mail | `mail` dataType, stored never delivered (RETAIN processor), no expiry, MiniMessage sanitized at send time per 15 `…mail.format.*` perms (all `default: op`). Per-sender `MailCooldown` (`plugin.mailCooldown()`) shared with Discord `/mail send`, checked after validation and before storing; `…mail.send.bypass-cooldown` (op) in game only. | `2026-08-10-first-party-mail-design.md`, `2026-08-20-console-mail-and-minimessage-design.md` |
 | Mail arrival notice | `MailNotifier`: sender + 100-char preview via sinks, recognised by identity marker (must render as nothing). Never enqueued. | `2026-08-30-mail-arrival-notice-sender-design.md` |
@@ -215,9 +215,9 @@ receiver); `settings.yml`, `categories.yml`, `database.yml` get `warnAboutMissin
   `join-delivery-delay-seconds`, `inbox-page-size` (1..20), `delivery-batch-size` (default 200, 1..1000,
   ≤0 → default; applied on reload because reload rebuilds `NotificationDelivery`),
   `mail-send-cooldown-seconds` (default 15, `0` = off; a nullable `Long` so an absent key is not `0`).
-- `discord.yml` (module) — also `dm-failure-limit` (default 2, `0` valid, nullable for the same reason) and
-  `dm-limit-per-recipient-per-minute`/`-per-hour`/`dm-limit-global-per-minute` (5/30/120, ≤0 → default,
-  no "unlimited").
+- `discord.yml` (module) — also `dm-failure-limit` (the failure in a row that pauses; default 2, 1 = first) and
+  `dm-limit-per-recipient-per-minute`/`-per-hour`/`dm-limit-global-per-minute` (5/30/120); all four
+  ≤0 → default, no "unlimited".
 - `categories.yml`, `type-names.yml`, `notification-types.yml`, `delivery-defaults.yml` — the last three
   are flat maps read with `childrenMap()` and excluded from missing-key warnings.
 - `defaults/` — generated, never read.

@@ -5,7 +5,7 @@ package io.github.md5sha256.playernotifications.discord;
  * undeliverable, and whether the bot has stopped trying.
  *
  * @param consecutiveFailures permanent refusals since the last delivered DM (or since a resume, which
- *                            starts the count at the limit)
+ *                            starts the count one short of the limit)
  * @param paused              whether DMs to this user are paused until the player resumes them
  */
 public record DmFailureState(int consecutiveFailures, boolean paused) {

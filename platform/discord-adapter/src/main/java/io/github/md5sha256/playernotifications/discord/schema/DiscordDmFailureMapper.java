@@ -18,13 +18,13 @@ public interface DiscordDmFailureMapper {
     int upsertFailure(long discordId, @NotNull Instant now);
 
     /**
-     * Pauses the user if their count now exceeds {@code limit} and they are not already paused.
+     * Pauses the user if their count has reached {@code limit} and they are not already paused.
      *
      * @return the number of rows paused by this call
      */
-    int pauseIfOver(long discordId, int limit, @NotNull Instant now);
+    int pauseIfReached(long discordId, int limit, @NotNull Instant now);
 
-    /** Unpauses the user and sets their count to {@code limit}. */
+    /** Unpauses the user and sets their count one short of {@code limit}. */
     int resume(long discordId, int limit);
 
     /** Forgets the user's failures. */

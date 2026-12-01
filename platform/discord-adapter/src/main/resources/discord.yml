@@ -62,11 +62,12 @@ link-code-expiry-seconds: 600
 # still needs players to be able to link their account.
 commands-enabled: true
 
-# How many DMs in a row to one Discord user may fail as undeliverable (DMs closed, bot blocked, no shared
-# server, account deleted) before the bot stops DMing that user. Discord treats a bot that keeps failing
-# to DM people as a spammer, so after this many the user is paused until the player runs
+# After how many DMs in a row to one Discord user fail as undeliverable (DMs closed, bot blocked, no
+# shared server, account deleted) the bot stops DMing that user. Discord treats a bot that keeps failing
+# to DM people as a spammer, so on this failure the user is paused until the player runs
 # /notifications resume discord in game. Only those permanent refusals count: a timeout, an outage or
-# rate limiting does not. Default 2, so the third failure pauses. 0 pauses on the first failure.
+# rate limiting does not. Default 2: the second failure in a row pauses. 1 pauses on the first failure;
+# 0 or less means the default.
 dm-failure-limit: 2
 
 # The most DMs one Discord user is sent per minute and per hour, and the most the bot sends per minute in

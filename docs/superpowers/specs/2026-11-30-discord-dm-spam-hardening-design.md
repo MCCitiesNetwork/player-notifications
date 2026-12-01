@@ -46,10 +46,12 @@ Four changes. All but the cooldown and the `/notifications resume` command live 
 disconnected bot, 429s, 5xx and the budget refusals below do **not** count: they say nothing about the
 user, and counting them would pause every linked player during a Discord outage.
 
-**Consecutive, reset on success:** a delivered DM resets the count to zero. When the count *exceeds*
-`dm-failure-limit` (default `2`, so the third consecutive failure), DMs to that Discord user are
-**paused**: the sink answers `UNSUPPORTED` without contacting Discord at all. Failures one and two are still
-real sends; the limit exists because a 50007 can be momentary (the user briefly left the shared guild).
+**Consecutive, reset on success:** a delivered DM resets the count to zero. When the count *reaches*
+`dm-failure-limit` (default `2`, so the second consecutive failure), DMs to that Discord user are
+**paused**: the sink answers `UNSUPPORTED` without contacting Discord at all. Failures before that are still
+real sends; a limit above `1` exists because a 50007 can be momentary (the user briefly left the shared
+guild). The first cut paused when the count *exceeded* the limit, so the default paused on the third
+failure; it was tightened to "reaches" so the configured number is the failure that pauses.
 
 **Persisted, keyed by Discord id.** Module migration `V2__discord_dm_failure.sql`:
 
@@ -75,14 +77,14 @@ does **not** clear a pause (only `resume` does), and linking a *different* Disco
 record DmFailureState(int consecutiveFailures, boolean paused) { static final DmFailureState CLEAN = ...; }
 
 @NotNull DmFailureState state(long discordId);              // absent row -> CLEAN
-@NotNull DmFailureState recordFailure(long discordId, int limit); // upsert +1, set pausedAt when > limit, one session
+@NotNull DmFailureState recordFailure(long discordId, int limit); // upsert +1, set pausedAt when >= limit, one session
 void reset(long discordId);                                  // delete the row
-void resume(long discordId, int limit);                      // pausedAt = NULL, consecutiveFailures = limit
+void resume(long discordId, int limit);                      // pausedAt = NULL, consecutiveFailures = limit - 1
 ```
 
-`resume` sets the count to the limit, not zero, so that **one** further failure re-pauses. Without this,
-a player could loop resume → three failed DMs → resume, and each loop would cost the bot three failures;
-with it, each resume costs at most one. A single delivered DM still resets to zero.
+`resume` sets the count one short of the limit, not zero, so that **one** further failure re-pauses.
+Without this, a player could loop resume → a full limit of failed DMs → resume, and each loop would cost the
+bot that many failures; with it, each resume costs at most one. A single delivered DM still resets to zero.
 
 **`DiscordDmSink.deliver`**, in order:
 
@@ -199,9 +201,9 @@ per-sender limit is the one that also limits chat spam.
 ### Settings (`discord.yml`, new keys)
 
 ```yaml
-# Consecutive undeliverable DMs (DMs closed, bot blocked, account gone) allowed before the bot stops
-# DMing that Discord user. Exceeding it pauses DMs until the player runs
-# /notifications resume discord. Default 2 (the third failure pauses).
+# The undeliverable DM, counted in a row (DMs closed, bot blocked, account gone), on which the bot stops
+# DMing that Discord user until the player runs /notifications resume discord.
+# Default 2 (the second failure pauses). 1 pauses on the first.
 dm-failure-limit: 2
 
 # Most DMs one Discord user receives per minute / per hour, and the bot sends in total per minute.
@@ -211,10 +213,9 @@ dm-limit-per-recipient-per-hour: 30
 dm-limit-global-per-minute: 120
 ```
 
-`dm-failure-limit` of `0` is valid (the first failure pauses); an absent or negative value falls back to
-`2`. It is a nullable `Integer` for the same reason as `mail-send-cooldown-seconds`: an absent key must not
-read as `0`. The three budget limits are plain `int`s, non-positive → default in the compact constructor,
-like `delivery-timeout-seconds`.
+All four are plain `int`s, and an absent or non-positive value falls back to the default, like
+`delivery-timeout-seconds`. Under "reaches", `dm-failure-limit: 0` would mean pausing before any failure, so
+unlike `mail-send-cooldown-seconds` it needs no boxed type to tell an absent key from a meaningful `0`.
 
 ## Files touched
 
@@ -242,10 +243,10 @@ like `delivery-timeout-seconds`.
 - `DiscordDmBudgetTest` (hermetic, `MutableClock`): per-minute and per-hour caps, global cap, window
   slide, a refusal of one limit consuming nothing from the other, eviction.
 - `DiscordDmSinkTest`, with a fake store and messenger: paused → `UNSUPPORTED` and the messenger is never
-  called; third consecutive `UNSUPPORTED` pauses and fires the callback exactly once; success resets;
+  called; second consecutive `UNSUPPORTED` pauses and fires the callback exactly once; success resets;
   budget refusal → `UNREACHABLE` without a send; a throwing store → `UNREACHABLE` without a send.
 - `DatabaseDiscordDmFailureStoreTest` (Testcontainers): upsert counting, pause exactly past the limit,
-  reset, `resume` leaving the count at the limit; and the migrator applying V2 over an existing V1.
+  reset, `resume` leaving the count one short of the limit; and the migrator applying V2 over an existing V1.
 - `DiscordDmPauseControlTest`: the `resume` replies, resolution through the chain, `pausedNotice`;
   `DiscordAccountLinkProviderTest`: the paused line in `status`; `DiscordDmSinkTest`: `resume` delegates.
 - `DiscordSettingsTest`: defaults and fallbacks for the four keys.
@@ -254,7 +255,7 @@ like `delivery-timeout-seconds`.
   contained), `PluginSettings` test
   for the key, `MessageKeysTest` (automatic). `DiscordMailService`'s test: a cooldown refusal stores
   nothing and sends no notice.
-- **Live server (manual):** a real 50007 (close DMs from server members) pausing on the third
+- **Live server (manual):** a real 50007 (close DMs from server members) pausing on the second
   notification; the online chat line and the join reminder; `resume` then one failure re-pausing; a mail
   flood capped at 5 DMs a minute.
 

@@ -205,20 +205,19 @@ class DiscordDmSinkTest {
     }
 
     @Test
-    void theThirdConsecutiveFailurePausesAndNotifiesOnce() {
+    void theSecondConsecutiveFailurePausesAndNotifiesOnce() {
         RecordingMessenger messenger = RecordingMessenger.returning(DeliveryResult.UNSUPPORTED);
         DiscordDmSink sink = sink(linked(4242L), messenger);
 
         sink.deliver(NOTIFICATION, PLAYER);
-        sink.deliver(NOTIFICATION, PLAYER);
-        Assertions.assertTrue(this.paused.isEmpty(), "two failures are within the limit");
+        Assertions.assertTrue(this.paused.isEmpty(), "one failure is short of the limit");
         sink.deliver(NOTIFICATION, PLAYER);
 
         Assertions.assertTrue(this.failures.state(4242L).paused());
         Assertions.assertEquals(List.of(PLAYER), this.paused);
 
         sink.deliver(NOTIFICATION, PLAYER);
-        Assertions.assertEquals(3, messenger.calls, "a paused user is never sent to again");
+        Assertions.assertEquals(2, messenger.calls, "a paused user is never sent to again");
         Assertions.assertEquals(List.of(PLAYER), this.paused, "the pause is announced once");
     }
 

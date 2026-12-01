@@ -1,7 +1,7 @@
 -- Discord users the bot could not DM, owned by the Discord adapter module.
 --
 -- A row records how many DMs in a row Discord refused as undeliverable (CANNOT_SEND_TO_USER or
--- UNKNOWN_USER) and, once that count passes the configured limit, when DMs to that user were paused.
+-- UNKNOWN_USER) and, once that count reaches the configured limit, when DMs to that user were paused.
 -- Paused users are never contacted again until the player runs /notifications resume discord.
 -- This exists because a bot that keeps failing to DM people is what Discord quarantines as a spammer.
 --

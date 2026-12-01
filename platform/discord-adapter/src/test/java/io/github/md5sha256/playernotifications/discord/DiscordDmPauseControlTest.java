@@ -71,12 +71,12 @@ class DiscordDmPauseControlTest {
     }
 
     @Test
-    @DisplayName("resume unpauses at the limit, leaving one failure of slack")
+    @DisplayName("resume unpauses one short of the limit, leaving one failure of slack")
     void resumeUnpausesAtTheLimit() {
         this.failures.put(DISCORD_ID, new DmFailureState(3, true));
 
         Assertions.assertTrue(lower(this.control.resume(PLAYER)).contains("back on"));
-        Assertions.assertEquals(new DmFailureState(LIMIT, false), this.failures.state(DISCORD_ID));
+        Assertions.assertEquals(new DmFailureState(LIMIT - 1, false), this.failures.state(DISCORD_ID));
     }
 
     @Test

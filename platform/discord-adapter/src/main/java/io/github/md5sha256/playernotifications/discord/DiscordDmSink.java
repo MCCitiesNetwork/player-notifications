@@ -36,7 +36,7 @@ import java.util.logging.Logger;
  * <ul>
  *     <li>Each {@code UNSUPPORTED} from the messenger — Discord's permanent "cannot send to this user" or
  *     "unknown user" — is counted in the {@link DiscordDmFailureStore}. Once a user's consecutive count
- *     exceeds the limit they are <em>paused</em>: answered {@code UNSUPPORTED} with no Discord request,
+ *     reaches the limit they are <em>paused</em>: answered {@code UNSUPPORTED} with no Discord request,
  *     until the player runs {@code /notifications resume discord}, which is {@link #resume}. Transient failures are not
  *     counted: they say nothing about the user, and counting them would pause everyone during an outage.
  *     A delivered DM resets the count.</li>

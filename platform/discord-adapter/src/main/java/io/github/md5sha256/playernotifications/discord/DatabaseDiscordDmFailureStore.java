@@ -42,10 +42,10 @@ public final class DatabaseDiscordDmFailureStore implements DiscordDmFailureStor
             DiscordDmFailureMapper mapper = mapper(wrapper);
             // Count, pause and read back in one transaction, so the state returned is the one this failure
             // produced. The pause is conditional SQL rather than a decision made here so that two
-            // concurrent failures cannot both read "not yet over" and leave the user unpaused.
+            // concurrent failures cannot both read "not yet at the limit" and leave the user unpaused.
             Instant now = now();
             mapper.upsertFailure(discordId, now);
-            mapper.pauseIfOver(discordId, limit, now);
+            mapper.pauseIfReached(discordId, limit, now);
             DmFailureState state = toState(mapper.selectByDiscordId(discordId));
             wrapper.session().commit();
             return state;

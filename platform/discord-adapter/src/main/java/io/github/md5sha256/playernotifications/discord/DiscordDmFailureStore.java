@@ -17,8 +17,8 @@ public interface DiscordDmFailureStore {
     @NotNull DmFailureState state(long discordId);
 
     /**
-     * Counts one more undeliverable DM and pauses the user once the count exceeds {@code limit}, in one
-     * transaction.
+     * Counts one more undeliverable DM and pauses the user once the count reaches {@code limit} — so the
+     * {@code limit}-th failure in a row is the one that pauses — in one transaction.
      *
      * @return the state after recording
      */
@@ -28,8 +28,8 @@ public interface DiscordDmFailureStore {
     void reset(long discordId);
 
     /**
-     * Unpauses the user, leaving the count at {@code limit} so that a single further failure pauses them
-     * again: a resume buys one attempt, not {@code limit + 1}.
+     * Unpauses the user, leaving the count one short of {@code limit} so that a single further failure
+     * pauses them again: a resume buys one attempt, not {@code limit}.
      *
      * @return {@code false} when nothing was recorded for the user
      */

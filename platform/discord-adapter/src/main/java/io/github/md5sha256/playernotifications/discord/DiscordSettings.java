@@ -29,10 +29,8 @@ import java.util.List;
  *                                boxed, and so deliberately not {@code @Required}, because an absent
  *                                key must be distinguishable from an explicit {@code false} — see
  *                                {@link #commandsEnabled()}
- * @param dmFailureLimit          undeliverable DMs in a row allowed before DMs to that Discord user are
- *                                paused; boxed for the same reason as {@code commandsEnabled}, since
- *                                {@code 0} is meaningful (pause on the first failure) and an absent key must
- *                                not read as it — see {@link #resolvedDmFailureLimit()}
+ * @param dmFailureLimit          the undeliverable DM, counted in a row, that pauses DMs to that Discord
+ *                                user — see {@link #resolvedDmFailureLimit()}
  * @param dmLimitPerRecipientPerMinute most DMs one Discord user is sent per minute
  * @param dmLimitPerRecipientPerHour   most DMs one Discord user is sent per hour
  * @param dmLimitGlobalPerMinute       most DMs the bot sends per minute in total
@@ -65,7 +63,7 @@ public record DiscordSettings(
         @Nullable Boolean commandsEnabled,
 
         @Setting("dm-failure-limit")
-        @Nullable Integer dmFailureLimit,
+        int dmFailureLimit,
 
         @Setting("dm-limit-per-recipient-per-minute")
         int dmLimitPerRecipientPerMinute,
@@ -86,7 +84,7 @@ public record DiscordSettings(
     /** Used when {@code link-code-expiry-seconds} is absent or non-positive. Ten minutes. */
     public static final long DEFAULT_LINK_CODE_EXPIRY_SECONDS = 600L;
 
-    /** Used when {@code dm-failure-limit} is absent or negative: the third failure in a row pauses. */
+    /** Used when {@code dm-failure-limit} is absent or non-positive: the second failure in a row pauses. */
     public static final int DEFAULT_DM_FAILURE_LIMIT = 2;
 
     /** Used when {@code dm-limit-per-recipient-per-minute} is absent or non-positive. */
@@ -125,12 +123,13 @@ public record DiscordSettings(
      * medium only can have that without also exposing mail sending from Discord.
      */
     /**
-     * How many undeliverable DMs in a row a Discord user may cost the bot before DMs to them are paused;
-     * the pause happens when the count <em>exceeds</em> this. {@code 0} is honoured, so the first failure
-     * pauses, and an absent or negative value means {@link #DEFAULT_DM_FAILURE_LIMIT}.
+     * The number of undeliverable DMs in a row that pauses DMs to a Discord user: the pause happens when the
+     * count <em>reaches</em> this, so {@code 2} pauses on the second failure and {@code 1} on the first. An
+     * absent or non-positive value means {@link #DEFAULT_DM_FAILURE_LIMIT}: pausing before any failure is
+     * not a setting, and an absent key reads as {@code 0}.
      */
     public int resolvedDmFailureLimit() {
-        return this.dmFailureLimit == null || this.dmFailureLimit < 0
+        return this.dmFailureLimit <= 0
                 ? DEFAULT_DM_FAILURE_LIMIT
                 : this.dmFailureLimit;
     }

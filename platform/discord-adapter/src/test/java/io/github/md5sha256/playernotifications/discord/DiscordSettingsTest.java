@@ -15,15 +15,15 @@ import java.util.Optional;
 class DiscordSettingsTest {
 
     private static DiscordSettings settings(String format, String color, long timeout) {
-        return new DiscordSettings("token", format, color, timeout, List.of("discordsrv"), 600L, null, null, 0, 0, 0);
+        return new DiscordSettings("token", format, color, timeout, List.of("discordsrv"), 600L, null, 0, 0, 0, 0);
     }
 
     private static DiscordSettings settingsWithLinkCodeExpiry(long seconds) {
-        return new DiscordSettings("token", "embed", "#5865F2", 10L, List.of("embedded"), seconds, null, null, 0, 0, 0);
+        return new DiscordSettings("token", "embed", "#5865F2", 10L, List.of("embedded"), seconds, null, 0, 0, 0, 0);
     }
 
     private static DiscordSettings settingsWithProviders(List<String> providers) {
-        return new DiscordSettings("token", "embed", "#5865F2", 10L, providers, 600L, null, null, 0, 0, 0);
+        return new DiscordSettings("token", "embed", "#5865F2", 10L, providers, 600L, null, 0, 0, 0, 0);
     }
 
     @Test
@@ -74,7 +74,7 @@ class DiscordSettingsTest {
     @Test
     void aBlankTokenIsReportedAsUnconfigured() {
         Assertions.assertTrue(
-                new DiscordSettings("   ", "embed", "#5865F2", 10L, List.of(), 600L, null, null, 0, 0, 0).isTokenBlank());
+                new DiscordSettings("   ", "embed", "#5865F2", 10L, List.of(), 600L, null, 0, 0, 0, 0).isTokenBlank());
         Assertions.assertFalse(settings("embed", "#5865F2", 10L).isTokenBlank());
     }
 
@@ -95,13 +95,13 @@ class DiscordSettingsTest {
         // Boxed, so an absent key is distinguishable from an explicit false; the accessor supplies the
         // default the way resolvedMessageFormat() does.
         Assertions.assertTrue(new DiscordSettings("token", "embed", "#5865F2", 10L,
-                List.of("embedded"), 600L, null, null, 0, 0, 0).resolvedCommandsEnabled());
+                List.of("embedded"), 600L, null, 0, 0, 0, 0).resolvedCommandsEnabled());
     }
 
     @Test
     void commandsCanBeDisabledExplicitly() {
         Assertions.assertFalse(new DiscordSettings("token", "embed", "#5865F2", 10L,
-                List.of("embedded"), 600L, Boolean.FALSE, null, 0, 0, 0).resolvedCommandsEnabled());
+                List.of("embedded"), 600L, Boolean.FALSE, 0, 0, 0, 0).resolvedCommandsEnabled());
     }
 
     @Test
@@ -113,14 +113,14 @@ class DiscordSettingsTest {
         Assertions.assertFalse(settingsWithProviders(List.of()).usesEmbeddedProvider());
     }
 
-    private static DiscordSettings settingsWithDm(Integer failureLimit, int perMinute, int perHour, int global) {
+    private static DiscordSettings settingsWithDm(int failureLimit, int perMinute, int perHour, int global) {
         return new DiscordSettings("token", "embed", "#5865F2", 10L, List.of("embedded"), 600L, null,
                 failureLimit, perMinute, perHour, global);
     }
 
     @Test
     void absentDmKeysFallBackToTheirDefaults() {
-        DiscordSettings settings = settingsWithDm(null, 0, 0, 0);
+        DiscordSettings settings = settingsWithDm(0, 0, 0, 0);
 
         Assertions.assertEquals(2, settings.resolvedDmFailureLimit());
         Assertions.assertEquals(5, settings.dmLimitPerRecipientPerMinute());
@@ -129,9 +129,8 @@ class DiscordSettingsTest {
     }
 
     @Test
-    void aZeroFailureLimitIsKeptSoTheFirstFailurePauses() {
-        // Boxed precisely so this is distinguishable from an absent key.
-        Assertions.assertEquals(0, settingsWithDm(0, 5, 30, 120).resolvedDmFailureLimit());
+    void aFailureLimitOfOneIsKeptSoTheFirstFailurePauses() {
+        Assertions.assertEquals(1, settingsWithDm(1, 5, 30, 120).resolvedDmFailureLimit());
     }
 
     @Test
@@ -167,7 +166,7 @@ class DiscordSettingsTest {
                         embed-color: "#5865F2"
                         link-providers:
                           - embedded
-                        dm-failure-limit: 0
+                        dm-failure-limit: 3
                         dm-limit-per-recipient-per-minute: 7
                         dm-limit-per-recipient-per-hour: 40
                         dm-limit-global-per-minute: 90
@@ -177,7 +176,7 @@ class DiscordSettingsTest {
         DiscordSettings settings = root.get(DiscordSettings.class);
 
         Assertions.assertNotNull(settings);
-        Assertions.assertEquals(0, settings.resolvedDmFailureLimit());
+        Assertions.assertEquals(3, settings.resolvedDmFailureLimit());
         Assertions.assertEquals(7, settings.dmLimitPerRecipientPerMinute());
         Assertions.assertEquals(40, settings.dmLimitPerRecipientPerHour());
         Assertions.assertEquals(90, settings.dmLimitGlobalPerMinute());

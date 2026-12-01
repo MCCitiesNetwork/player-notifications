@@ -45,16 +45,16 @@ public interface MariaDiscordDmFailureMapper extends DiscordDmFailureMapper {
     @Update("""
             UPDATE DiscordDmFailure
             SET pausedAt = #{now}
-            WHERE discordId = #{discordId} AND pausedAt IS NULL AND consecutiveFailures > #{limit}
+            WHERE discordId = #{discordId} AND pausedAt IS NULL AND consecutiveFailures >= #{limit}
             """)
-    int pauseIfOver(@Param("discordId") long discordId,
+    int pauseIfReached(@Param("discordId") long discordId,
                     @Param("limit") int limit,
                     @Param("now") @NotNull Instant now);
 
     @Override
     @Update("""
             UPDATE DiscordDmFailure
-            SET pausedAt = NULL, consecutiveFailures = #{limit}
+            SET pausedAt = NULL, consecutiveFailures = GREATEST(#{limit} - 1, 0)
             WHERE discordId = #{discordId}
             """)
     int resume(@Param("discordId") long discordId, @Param("limit") int limit);

@@ -31,7 +31,7 @@ public final class DiscordDmPauseControl {
     private final Logger logger;
 
     /**
-     * @param failureLimit the configured {@code dm-failure-limit}; a resume leaves the count here, so one
+     * @param failureLimit the configured {@code dm-failure-limit}; a resume leaves the count one short of it, so one
      *                     more failure pauses again
      */
     public DiscordDmPauseControl(@NotNull DiscordAccountProvider accounts, @NotNull DiscordDmFailureStore failures,
@@ -44,7 +44,8 @@ public final class DiscordDmPauseControl {
 
     /**
      * The reply to {@code /notifications resume discord}. Lifts a pause, leaving one failure of slack,
-     * so that a player who resumes without fixing anything costs the bot one more failed DM, not three.
+     * so that a player who resumes without fixing anything costs the bot one more failed DM, not a full
+     * {@code dm-failure-limit}.
      */
     public @NotNull Component resume(@NotNull UUID playerUuid) {
         try {

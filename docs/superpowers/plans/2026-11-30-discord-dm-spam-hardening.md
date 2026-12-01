@@ -582,8 +582,8 @@ use `debug` before changing code.
 1. Link with `/notifications link discord` → `/link <code>`, and set `discord-dm` for `test` in
    `/notifications preferences`.
 2. In Discord, turn off "Allow direct messages from server members" for that guild, or block the bot.
-3. Run `/notifications test` three times. Expect three failed sends in the log, the `info` pause line, and
-   the chat line telling you to resume. Check `SELECT * FROM DiscordDmFailure`: count 3, `pausedAt` set.
+3. Run `/notifications test` twice. Expect two failed sends in the log, the `info` pause line, and the
+   chat line telling you to resume. Check `SELECT * FROM DiscordDmFailure`: count 2, `pausedAt` set.
 4. Run `/notifications test` again. Expect no Discord request: the log has no send failure.
 5. Rejoin. Expect the reminder line. `/notifications link discord status` shows the paused line.
 6. Re-allow DMs, then run `/notifications resume discord` and expect "back on". Run

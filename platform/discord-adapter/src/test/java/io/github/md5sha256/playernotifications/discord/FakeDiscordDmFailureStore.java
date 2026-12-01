@@ -32,7 +32,7 @@ final class FakeDiscordDmFailureStore implements DiscordDmFailureStore {
         maybeFail();
         DmFailureState current = this.states.getOrDefault(discordId, DmFailureState.CLEAN);
         int count = current.consecutiveFailures() + 1;
-        DmFailureState next = new DmFailureState(count, current.paused() || count > limit);
+        DmFailureState next = new DmFailureState(count, current.paused() || count >= limit);
         this.states.put(discordId, next);
         return next;
     }
@@ -49,7 +49,7 @@ final class FakeDiscordDmFailureStore implements DiscordDmFailureStore {
         if (!this.states.containsKey(discordId)) {
             return false;
         }
-        this.states.put(discordId, new DmFailureState(limit, false));
+        this.states.put(discordId, new DmFailureState(Math.max(limit - 1, 0), false));
         return true;
     }
 

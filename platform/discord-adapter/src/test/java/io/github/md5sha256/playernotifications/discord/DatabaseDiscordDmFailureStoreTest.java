@@ -40,18 +40,17 @@ class DatabaseDiscordDmFailureStoreTest {
     }
 
     @Test
-    @DisplayName("failures count up and pause only once the count exceeds the limit")
-    void failuresCountAndPauseOnlyPastTheLimit() {
+    @DisplayName("failures count up and the failure that reaches the limit pauses")
+    void theFailureThatReachesTheLimitPauses() {
         Assertions.assertEquals(new DmFailureState(1, false), this.store.recordFailure(ID, 2));
-        Assertions.assertEquals(new DmFailureState(2, false), this.store.recordFailure(ID, 2));
-        Assertions.assertEquals(new DmFailureState(3, true), this.store.recordFailure(ID, 2));
-        Assertions.assertEquals(new DmFailureState(3, true), this.store.state(ID));
+        Assertions.assertEquals(new DmFailureState(2, true), this.store.recordFailure(ID, 2));
+        Assertions.assertEquals(new DmFailureState(2, true), this.store.state(ID));
     }
 
     @Test
-    @DisplayName("a limit of zero pauses on the first failure")
-    void aLimitOfZeroPausesOnTheFirstFailure() {
-        Assertions.assertTrue(this.store.recordFailure(ID, 0).paused());
+    @DisplayName("a limit of one pauses on the first failure")
+    void aLimitOfOnePausesOnTheFirstFailure() {
+        Assertions.assertTrue(this.store.recordFailure(ID, 1).paused());
     }
 
     @Test
@@ -65,14 +64,14 @@ class DatabaseDiscordDmFailureStoreTest {
     }
 
     @Test
-    @DisplayName("resume unpauses at the limit, so one more failure pauses again")
-    void resumeUnpausesAtTheLimitSoOneMoreFailureRepauses() {
-        for (int i = 0; i < 3; i++) {
+    @DisplayName("resume unpauses one short of the limit, so one more failure pauses again")
+    void resumeLeavesOneFailureOfSlack() {
+        for (int i = 0; i < 2; i++) {
             this.store.recordFailure(ID, 2);
         }
 
         Assertions.assertTrue(this.store.resume(ID, 2));
-        Assertions.assertEquals(new DmFailureState(2, false), this.store.state(ID));
+        Assertions.assertEquals(new DmFailureState(1, false), this.store.state(ID));
         Assertions.assertTrue(this.store.recordFailure(ID, 2).paused());
     }
 
