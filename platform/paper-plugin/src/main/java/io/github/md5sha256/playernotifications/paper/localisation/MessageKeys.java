@@ -118,6 +118,8 @@ public final class MessageKeys {
     public static final String LINK_UNAVAILABLE = "link.unavailable";
     public static final String NOTIFICATIONS_RESUME_UNKNOWN_MEDIUM = "notifications.resume-unknown-medium";
     public static final String NOTIFICATIONS_RESUME_UNSUPPORTED = "notifications.resume-unsupported";
+    public static final String NOTIFICATIONS_MEDIUM_NOT_INSTALLED = "notifications.medium-not-installed";
+    public static final String NOTIFICATIONS_OPERATOR_UNSUPPORTED = "notifications.operator-unsupported";
 
     // preferences
     public static final String PREFERENCES_SAVED = "preferences.saved";

@@ -22,6 +22,7 @@ import io.github.md5sha256.playernotifications.paper.broadcast.OnlineBroadcastAu
 import io.github.md5sha256.playernotifications.paper.command.AccountLinkDispatcher;
 import io.github.md5sha256.playernotifications.paper.command.BroadcastCommand;
 import io.github.md5sha256.playernotifications.paper.command.MailCommand;
+import io.github.md5sha256.playernotifications.paper.command.MediumOperatorDispatcher;
 import io.github.md5sha256.playernotifications.paper.command.MediumResumeDispatcher;
 import io.github.md5sha256.playernotifications.paper.command.NotificationsCommand;
 import io.github.md5sha256.playernotifications.paper.command.SendCommand;
@@ -478,6 +479,7 @@ public final class PlayerNotificationsPlugin extends JavaPlugin {
                             this::reload, testSender,
                             linkDispatcher,
                             new MediumResumeDispatcher(this.messages, this.sinkRegistry, getLogger()),
+                            new MediumOperatorDispatcher(this.messages, this.sinkRegistry, getLogger()),
                             asyncExecutor,
                             SendCommand.create(this.messages, this, broadcaster, persistentBroadcaster,
                                     this.customTypes)),

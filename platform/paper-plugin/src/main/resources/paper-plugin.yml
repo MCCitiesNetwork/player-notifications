@@ -49,6 +49,10 @@ permissions:
   playernotifications.command.test:
     description: Send yourself a test notification with /notifications test.
     default: op
+  # Holders are also told in chat when the Discord adapter suspends every Discord DM.
+  playernotifications.command.discord:
+    description: See and lift the Discord bot's backoff or suspension with /notifications discord status|enable.
+    default: op
   # A broadcast reaches every online player matching the given permissions (or all of them) and is
   # never stored - see the "Broadcast" section of CLAUDE.md.
   playernotifications.command.broadcast:

@@ -106,6 +106,7 @@ public final class NotificationsCommand {
                                                                 @NotNull TestNotificationSender testSender,
                                                                 @NotNull AccountLinkDispatcher linkDispatcher,
                                                                 @NotNull MediumResumeDispatcher resumeDispatcher,
+                                                                @NotNull MediumOperatorDispatcher operatorDispatcher,
                                                                 @NotNull Executor asyncExecutor,
                                                                 @NotNull LiteralCommandNode<CommandSourceStack> sendNode) {
         return Commands.literal("notifications")
@@ -138,6 +139,7 @@ public final class NotificationsCommand {
                 .then(linkNode(messages, linkDispatcher, asyncExecutor))
                 .then(unlinkNode(messages, linkDispatcher, asyncExecutor))
                 .then(resumeNode(messages, resumeDispatcher, asyncExecutor))
+                .then(discordNode(operatorDispatcher, asyncExecutor))
                 .then(Commands.literal("test")
                         .requires(source -> source.getSender().hasPermission(TEST_PERMISSION))
                         .executes(context -> run(messages, context,
@@ -212,6 +214,34 @@ public final class NotificationsCommand {
                 .then(Commands.literal("discord")
                         .executes(context -> run(messages, context, player -> reply(player, asyncExecutor,
                                 () -> dispatcher.dispatch(DISCORD_DM_MEDIUM, player.getUniqueId())))));
+    }
+
+    /**
+     * {@code /notifications discord status|enable}: an operator's view of, and switch for, the Discord DM
+     * medium's bot-wide backoff and suspension. A literal per medium that can stop itself, as with
+     * {@code resume}, rather than a free {@code <medium>} argument offering media with nothing to show.
+     * Usable from the console — unlike the player subcommands — because the operator who needs it may only
+     * have the console.
+     */
+    private static LiteralArgumentBuilder<CommandSourceStack> discordNode(
+            @NotNull MediumOperatorDispatcher dispatcher, @NotNull Executor asyncExecutor) {
+        return Commands.literal("discord")
+                .requires(source -> source.getSender().hasPermission(DISCORD_PERMISSION))
+                .then(Commands.literal("status")
+                        .executes(context -> replyToSender(context, asyncExecutor,
+                                () -> dispatcher.status(DISCORD_DM_MEDIUM))))
+                .then(Commands.literal("enable")
+                        .executes(context -> replyToSender(context, asyncExecutor,
+                                () -> dispatcher.reenable(DISCORD_DM_MEDIUM))));
+    }
+
+    /** Runs a possibly blocking action off the main thread and replies to whoever ran the command. */
+    private static int replyToSender(@NotNull CommandContext<CommandSourceStack> context,
+                                     @NotNull Executor asyncExecutor,
+                                     @NotNull Supplier<Component> action) {
+        CommandSender sender = context.getSource().getSender();
+        asyncExecutor.execute(() -> sender.sendMessage(action.get()));
+        return Command.SINGLE_SUCCESS;
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> providerArgument(

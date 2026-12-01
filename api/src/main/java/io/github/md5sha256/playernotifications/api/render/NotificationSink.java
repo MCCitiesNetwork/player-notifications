@@ -82,4 +82,26 @@ public interface NotificationSink {
     default @NotNull Optional<Component> resume(@NotNull UUID playerUuid) {
         return Optional.empty();
     }
+
+    /**
+     * Describes, for an operator, whether this medium has stopped delivering to <em>everyone</em> of its own
+     * accord: the reply to {@code /notifications <medium> status}. The Discord DM sink, for one, backs off and
+     * then suspends every DM when Discord refuses its bot.
+     *
+     * <p>Distinct from {@link #resume}, which lifts a stop on one player. Defaults to empty, meaning this
+     * medium never stops itself; the host then replies with a generic message. May block, and is called off
+     * the main thread.
+     */
+    default @NotNull Optional<Component> operatorStatus() {
+        return Optional.empty();
+    }
+
+    /**
+     * Lifts a stop this medium put on delivery to everyone — the reply to {@code /notifications <medium>
+     * enable}. Empty under the same contract as {@link #operatorStatus()}. May block, and is called off the
+     * main thread.
+     */
+    default @NotNull Optional<Component> reenable() {
+        return Optional.empty();
+    }
 }

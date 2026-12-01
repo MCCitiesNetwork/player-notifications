@@ -52,6 +52,10 @@ notifications:
   resume-unknown-medium: '<prefix> <white><medium></white> <yellow>is not installed on this server, so there is nothing to resume.</yellow>'
   # /notifications resume …, for a medium that never pauses delivery. <name>
   resume-unsupported: '<prefix> <gold><name></gold> <yellow>has nothing to resume.</yellow>'
+  # /notifications <medium> status|enable, when that medium's module is not installed. <medium>
+  medium-not-installed: '<prefix> <white><medium></white> <yellow>is not installed on this server.</yellow>'
+  # /notifications <medium> status|enable, for a medium that never stops delivering by itself. <name>
+  operator-unsupported: '<prefix> <gold><name></gold> <yellow>never stops delivering by itself, so there is nothing to show or enable.</yellow>'
 
 reload:
   success: '<prefix> <green>PlayerNotifications configuration reloaded.</green>'

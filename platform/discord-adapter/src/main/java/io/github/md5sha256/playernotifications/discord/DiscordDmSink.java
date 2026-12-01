@@ -135,6 +135,18 @@ public final class DiscordDmSink implements NotificationSink {
         return Optional.of(this.pauses.resume(playerUuid));
     }
 
+    /** {@code /notifications discord status}: whether the bot-wide guard is backing off or suspended. */
+    @Override
+    public @NotNull Optional<Component> operatorStatus() {
+        return Optional.of(this.botControl.status());
+    }
+
+    /** {@code /notifications discord enable}: lifts a bot-wide backoff or suspension. */
+    @Override
+    public @NotNull Optional<Component> reenable() {
+        return Optional.of(this.botControl.reenable());
+    }
+
     @Override
     public @NotNull Component description() {
         return Component.text("Direct message from the server's Discord bot");

@@ -428,4 +428,18 @@ class DiscordDmSinkTest {
         Assertions.assertEquals(0, messenger.calls);
         Assertions.assertFalse(this.guard.isBlocked(), "a refused budget must not leave the bot stuck probing");
     }
+
+    @Test
+    void theMediumReportsAndLiftsASuspensionForOperators() {
+        this.guard = new DiscordBotGuard(BOT_BACKOFF, 2, true, this.clock);
+        DiscordDmSink sink = sink(linked(4242L), RecordingMessenger.returning(SendOutcome.DELIVERED));
+
+        Optional<Component> status = sink.operatorStatus();
+        Assertions.assertTrue(status.isPresent(), "the Discord DM medium can stop itself");
+        Assertions.assertTrue(PlainTextComponentSerializer.plainText().serialize(status.get()).contains("suspended"));
+
+        Assertions.assertTrue(sink.reenable().isPresent());
+        Assertions.assertEquals(DiscordBotGuard.Phase.ACTIVE, this.guard.status().phase());
+        Assertions.assertEquals(List.of(false), this.suspensionWrites);
+    }
 }
