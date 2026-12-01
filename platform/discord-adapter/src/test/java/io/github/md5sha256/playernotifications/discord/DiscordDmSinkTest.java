@@ -39,21 +39,21 @@ class DiscordDmSinkTest {
         }
     }
 
-    /** Records the id it was asked to message and returns a canned result. */
+    /** Records the id it was asked to message and returns a canned outcome. */
     private static final class RecordingMessenger implements DiscordMessenger {
 
-        private final DeliveryResult result;
+        private final SendOutcome outcome;
         private final RuntimeException failure;
         private Long lastRecipient;
         private int calls;
 
-        private RecordingMessenger(DeliveryResult result, RuntimeException failure) {
-            this.result = result;
+        private RecordingMessenger(SendOutcome outcome, RuntimeException failure) {
+            this.outcome = outcome;
             this.failure = failure;
         }
 
-        static RecordingMessenger returning(DeliveryResult result) {
-            return new RecordingMessenger(result, null);
+        static RecordingMessenger returning(SendOutcome outcome) {
+            return new RecordingMessenger(outcome, null);
         }
 
         static RecordingMessenger throwing() {
@@ -61,13 +61,13 @@ class DiscordDmSinkTest {
         }
 
         @Override
-        public DeliveryResult send(long discordUserId, MessageCreateData message) {
+        public SendOutcome send(long discordUserId, MessageCreateData message) {
             this.calls++;
             this.lastRecipient = discordUserId;
             if (this.failure != null) {
                 throw this.failure;
             }
-            return this.result;
+            return this.outcome;
         }
     }
 
@@ -103,7 +103,7 @@ class DiscordDmSinkTest {
     @Test
     void mediumKeyIsDiscordDm() {
         Assertions.assertEquals("discord-dm",
-                sink(new FixedProvider(Optional.empty()), RecordingMessenger.returning(DeliveryResult.DELIVERED))
+                sink(new FixedProvider(Optional.empty()), RecordingMessenger.returning(SendOutcome.DELIVERED))
                         .mediumKey());
     }
 
@@ -111,7 +111,7 @@ class DiscordDmSinkTest {
     void displayNameOverridesTheTitleCasedDefault() {
         // NotificationSink's default would title-case "discord-dm" into "Discord Dm".
         DiscordDmSink sink = sink(new FixedProvider(Optional.empty()),
-                RecordingMessenger.returning(DeliveryResult.DELIVERED));
+                RecordingMessenger.returning(SendOutcome.DELIVERED));
 
         Assertions.assertEquals("Discord DM",
                 PlainTextComponentSerializer.plainText().serialize(sink.displayName()));
@@ -120,14 +120,14 @@ class DiscordDmSinkTest {
     @Test
     void descriptionIsNotEmpty() {
         DiscordDmSink sink = sink(new FixedProvider(Optional.empty()),
-                RecordingMessenger.returning(DeliveryResult.DELIVERED));
+                RecordingMessenger.returning(SendOutcome.DELIVERED));
 
         Assertions.assertNotEquals(Component.empty(), sink.description());
     }
 
     @Test
     void anUnlinkedPlayerIsUnsupportedAndTheMessengerIsNeverCalled() {
-        RecordingMessenger messenger = RecordingMessenger.returning(DeliveryResult.DELIVERED);
+        RecordingMessenger messenger = RecordingMessenger.returning(SendOutcome.DELIVERED);
 
         DeliveryResult result =
                 sink(new FixedProvider(Optional.empty()), messenger).deliver(NOTIFICATION, PLAYER);
@@ -138,7 +138,7 @@ class DiscordDmSinkTest {
 
     @Test
     void aLinkedPlayerIsMessagedAtTheirDiscordId() {
-        RecordingMessenger messenger = RecordingMessenger.returning(DeliveryResult.DELIVERED);
+        RecordingMessenger messenger = RecordingMessenger.returning(SendOutcome.DELIVERED);
 
         DeliveryResult result =
                 sink(new FixedProvider(Optional.of(4242L)), messenger).deliver(NOTIFICATION, PLAYER);
@@ -148,10 +148,26 @@ class DiscordDmSinkTest {
     }
 
     @Test
-    void theMessengerResultIsPassedThroughUnchanged() {
-        RecordingMessenger messenger = RecordingMessenger.returning(DeliveryResult.UNREACHABLE);
+    void aBotFailureIsUnreachable() {
+        RecordingMessenger messenger = RecordingMessenger.returning(new SendOutcome.Failed("429"));
 
         Assertions.assertEquals(DeliveryResult.UNREACHABLE,
+                sink(new FixedProvider(Optional.of(1L)), messenger).deliver(NOTIFICATION, PLAYER));
+    }
+
+    @Test
+    void aSendThatNeverLeftIsUnreachable() {
+        RecordingMessenger messenger = RecordingMessenger.returning(SendOutcome.NOT_SENT);
+
+        Assertions.assertEquals(DeliveryResult.UNREACHABLE,
+                sink(new FixedProvider(Optional.of(1L)), messenger).deliver(NOTIFICATION, PLAYER));
+    }
+
+    @Test
+    void aRecipientRefusalIsUnsupported() {
+        RecordingMessenger messenger = RecordingMessenger.returning(SendOutcome.RECIPIENT_REFUSED);
+
+        Assertions.assertEquals(DeliveryResult.UNSUPPORTED,
                 sink(new FixedProvider(Optional.of(1L)), messenger).deliver(NOTIFICATION, PLAYER));
     }
 
@@ -178,13 +194,13 @@ class DiscordDmSinkTest {
         };
 
         Assertions.assertEquals(DeliveryResult.UNREACHABLE,
-                sink(exploding, RecordingMessenger.returning(DeliveryResult.DELIVERED))
+                sink(exploding, RecordingMessenger.returning(SendOutcome.DELIVERED))
                         .deliver(NOTIFICATION, PLAYER));
     }
 
     @Test
     void deliveryOnTheMainThreadIsRefusedAsUnreachable() {
-        RecordingMessenger messenger = RecordingMessenger.returning(DeliveryResult.DELIVERED);
+        RecordingMessenger messenger = RecordingMessenger.returning(SendOutcome.DELIVERED);
         DiscordAccountProvider accounts = new FixedProvider(Optional.of(1L));
         DiscordDmSink sink = new DiscordDmSink(accounts, FACTORY, messenger, this.failures, roomyBudget(),
                 FAILURE_LIMIT, new DiscordDmPauseControl(accounts, this.failures, FAILURE_LIMIT, LOGGER),
@@ -197,7 +213,7 @@ class DiscordDmSinkTest {
     @Test
     void aPausedUserIsUnsupportedWithoutContactingDiscord() {
         this.failures.put(4242L, new DmFailureState(3, true));
-        RecordingMessenger messenger = RecordingMessenger.returning(DeliveryResult.DELIVERED);
+        RecordingMessenger messenger = RecordingMessenger.returning(SendOutcome.DELIVERED);
 
         Assertions.assertEquals(DeliveryResult.UNSUPPORTED,
                 sink(linked(4242L), messenger).deliver(NOTIFICATION, PLAYER));
@@ -206,7 +222,7 @@ class DiscordDmSinkTest {
 
     @Test
     void theSecondConsecutiveFailurePausesAndNotifiesOnce() {
-        RecordingMessenger messenger = RecordingMessenger.returning(DeliveryResult.UNSUPPORTED);
+        RecordingMessenger messenger = RecordingMessenger.returning(SendOutcome.RECIPIENT_REFUSED);
         DiscordDmSink sink = sink(linked(4242L), messenger);
 
         sink.deliver(NOTIFICATION, PLAYER);
@@ -223,7 +239,7 @@ class DiscordDmSinkTest {
 
     @Test
     void transientFailuresAreNotCounted() {
-        DiscordDmSink sink = sink(linked(4242L), RecordingMessenger.returning(DeliveryResult.UNREACHABLE));
+        DiscordDmSink sink = sink(linked(4242L), RecordingMessenger.returning(new SendOutcome.Failed("timeout")));
 
         for (int i = 0; i < 5; i++) {
             sink.deliver(NOTIFICATION, PLAYER);
@@ -236,7 +252,7 @@ class DiscordDmSinkTest {
     void aDeliveryResetsTheCount() {
         this.failures.put(4242L, new DmFailureState(2, false));
 
-        sink(linked(4242L), RecordingMessenger.returning(DeliveryResult.DELIVERED)).deliver(NOTIFICATION, PLAYER);
+        sink(linked(4242L), RecordingMessenger.returning(SendOutcome.DELIVERED)).deliver(NOTIFICATION, PLAYER);
 
         Assertions.assertEquals(DmFailureState.CLEAN, this.failures.state(4242L));
     }
@@ -244,7 +260,7 @@ class DiscordDmSinkTest {
     @Test
     void anExhaustedBudgetIsUnreachableWithoutSending() {
         DiscordDmBudget tight = new DiscordDmBudget(1, 1, 1, Clock.systemUTC());
-        RecordingMessenger messenger = RecordingMessenger.returning(DeliveryResult.DELIVERED);
+        RecordingMessenger messenger = RecordingMessenger.returning(SendOutcome.DELIVERED);
         DiscordDmSink sink = sink(linked(4242L), messenger, tight);
 
         sink.deliver(NOTIFICATION, PLAYER);
@@ -257,7 +273,7 @@ class DiscordDmSinkTest {
     void aPausedUserDoesNotSpendBudget() {
         this.failures.put(4242L, new DmFailureState(3, true));
         DiscordDmBudget tight = new DiscordDmBudget(1, 1, 1, Clock.systemUTC());
-        RecordingMessenger messenger = RecordingMessenger.returning(DeliveryResult.DELIVERED);
+        RecordingMessenger messenger = RecordingMessenger.returning(SendOutcome.DELIVERED);
 
         sink(linked(4242L), messenger, tight).deliver(NOTIFICATION, PLAYER);
 
@@ -268,7 +284,7 @@ class DiscordDmSinkTest {
     @Test
     void aFailingStoreSendsNothing() {
         this.failures.failNext = true;
-        RecordingMessenger messenger = RecordingMessenger.returning(DeliveryResult.DELIVERED);
+        RecordingMessenger messenger = RecordingMessenger.returning(SendOutcome.DELIVERED);
 
         Assertions.assertEquals(DeliveryResult.UNREACHABLE,
                 sink(linked(4242L), messenger).deliver(NOTIFICATION, PLAYER));
@@ -279,7 +295,7 @@ class DiscordDmSinkTest {
     void theMediumResumesAPausedUser() {
         this.failures.put(4242L, new DmFailureState(3, true));
 
-        Optional<Component> reply = sink(linked(4242L), RecordingMessenger.returning(DeliveryResult.DELIVERED))
+        Optional<Component> reply = sink(linked(4242L), RecordingMessenger.returning(SendOutcome.DELIVERED))
                 .resume(PLAYER);
 
         Assertions.assertTrue(reply.isPresent(), "the Discord DM medium supports resume");

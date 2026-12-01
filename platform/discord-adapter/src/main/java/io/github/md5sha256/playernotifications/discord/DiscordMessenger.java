@@ -1,6 +1,5 @@
 package io.github.md5sha256.playernotifications.discord;
 
-import io.github.md5sha256.playernotifications.api.render.DeliveryResult;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
 import org.jetbrains.annotations.NotNull;
 
@@ -15,7 +14,7 @@ public interface DiscordMessenger {
 
     /**
      * Attempts to deliver the message, blocking until it succeeds, fails, or times out. Never
-     * returns {@code null}; implementations map their own failures onto {@link DeliveryResult}.
+     * returns {@code null}; implementations map their own failures onto a {@link SendOutcome}.
      */
-    @NotNull DeliveryResult send(long discordUserId, @NotNull MessageCreateData message);
+    @NotNull SendOutcome send(long discordUserId, @NotNull MessageCreateData message);
 }

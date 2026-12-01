@@ -168,9 +168,9 @@ public final class DiscordDmSink implements NotificationSink {
         }
 
         MessageCreateData message = withMailNoticeButton(this.factory.create(notification), notification);
-        DeliveryResult result;
+        SendOutcome outcome;
         try {
-            result = this.messenger.send(id, message);
+            outcome = this.messenger.send(id, message);
         } catch (RuntimeException exception) {
             // Never propagate: RenderingProcessor's fan-out must reach the other media.
             this.logger.log(Level.WARNING,
@@ -178,12 +178,20 @@ public final class DiscordDmSink implements NotificationSink {
             return DeliveryResult.UNREACHABLE;
         }
 
-        if (result == DeliveryResult.DELIVERED && state.consecutiveFailures() > 0) {
-            resetQuietly(id, target);
-        } else if (result == DeliveryResult.UNSUPPORTED) {
-            recordFailure(id, target);
-        }
-        return result;
+        return switch (outcome) {
+            case SendOutcome.Delivered delivered -> {
+                if (state.consecutiveFailures() > 0) {
+                    resetQuietly(id, target);
+                }
+                yield DeliveryResult.DELIVERED;
+            }
+            case SendOutcome.RecipientRefused refused -> {
+                recordFailure(id, target);
+                yield DeliveryResult.UNSUPPORTED;
+            }
+            case SendOutcome.Failed failed -> DeliveryResult.UNREACHABLE;
+            case SendOutcome.NotSent notSent -> DeliveryResult.UNREACHABLE;
+        };
     }
 
     private void resetQuietly(long discordId, @NotNull UUID target) {
