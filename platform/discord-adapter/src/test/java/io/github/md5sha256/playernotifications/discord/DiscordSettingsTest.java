@@ -15,15 +15,15 @@ import java.util.Optional;
 class DiscordSettingsTest {
 
     private static DiscordSettings settings(String format, String color, long timeout) {
-        return new DiscordSettings("token", format, color, timeout, List.of("discordsrv"), 600L, null, 0, 0, 0, 0);
+        return new DiscordSettings("token", format, color, timeout, List.of("discordsrv"), 600L, null, 0, 0, 0, 0, 0L, 0, false);
     }
 
     private static DiscordSettings settingsWithLinkCodeExpiry(long seconds) {
-        return new DiscordSettings("token", "embed", "#5865F2", 10L, List.of("embedded"), seconds, null, 0, 0, 0, 0);
+        return new DiscordSettings("token", "embed", "#5865F2", 10L, List.of("embedded"), seconds, null, 0, 0, 0, 0, 0L, 0, false);
     }
 
     private static DiscordSettings settingsWithProviders(List<String> providers) {
-        return new DiscordSettings("token", "embed", "#5865F2", 10L, providers, 600L, null, 0, 0, 0, 0);
+        return new DiscordSettings("token", "embed", "#5865F2", 10L, providers, 600L, null, 0, 0, 0, 0, 0L, 0, false);
     }
 
     @Test
@@ -74,7 +74,7 @@ class DiscordSettingsTest {
     @Test
     void aBlankTokenIsReportedAsUnconfigured() {
         Assertions.assertTrue(
-                new DiscordSettings("   ", "embed", "#5865F2", 10L, List.of(), 600L, null, 0, 0, 0, 0).isTokenBlank());
+                new DiscordSettings("   ", "embed", "#5865F2", 10L, List.of(), 600L, null, 0, 0, 0, 0, 0L, 0, false).isTokenBlank());
         Assertions.assertFalse(settings("embed", "#5865F2", 10L).isTokenBlank());
     }
 
@@ -95,13 +95,13 @@ class DiscordSettingsTest {
         // Boxed, so an absent key is distinguishable from an explicit false; the accessor supplies the
         // default the way resolvedMessageFormat() does.
         Assertions.assertTrue(new DiscordSettings("token", "embed", "#5865F2", 10L,
-                List.of("embedded"), 600L, null, 0, 0, 0, 0).resolvedCommandsEnabled());
+                List.of("embedded"), 600L, null, 0, 0, 0, 0, 0L, 0, false).resolvedCommandsEnabled());
     }
 
     @Test
     void commandsCanBeDisabledExplicitly() {
         Assertions.assertFalse(new DiscordSettings("token", "embed", "#5865F2", 10L,
-                List.of("embedded"), 600L, Boolean.FALSE, 0, 0, 0, 0).resolvedCommandsEnabled());
+                List.of("embedded"), 600L, Boolean.FALSE, 0, 0, 0, 0, 0L, 0, false).resolvedCommandsEnabled());
     }
 
     @Test
@@ -115,7 +115,7 @@ class DiscordSettingsTest {
 
     private static DiscordSettings settingsWithDm(int failureLimit, int perMinute, int perHour, int global) {
         return new DiscordSettings("token", "embed", "#5865F2", 10L, List.of("embedded"), 600L, null,
-                failureLimit, perMinute, perHour, global);
+                failureLimit, perMinute, perHour, global, 0L, 0, false);
     }
 
     @Test
@@ -180,5 +180,50 @@ class DiscordSettingsTest {
         Assertions.assertEquals(7, settings.dmLimitPerRecipientPerMinute());
         Assertions.assertEquals(40, settings.dmLimitPerRecipientPerHour());
         Assertions.assertEquals(90, settings.dmLimitGlobalPerMinute());
+    }
+
+    private static DiscordSettings settingsWithBotGuard(long pauseSeconds, int limit, boolean suspended) {
+        return new DiscordSettings("token", "embed", "#5865F2", 10L, List.of("embedded"), 600L, null,
+                0, 0, 0, 0, pauseSeconds, limit, suspended);
+    }
+
+    @Test
+    void absentBotGuardKeysFallBackToTheirDefaults() {
+        DiscordSettings settings = settingsWithBotGuard(0L, 0, false);
+
+        Assertions.assertEquals(Duration.ofMinutes(5), settings.resolvedBotFailurePause());
+        Assertions.assertEquals(2, settings.botFailureLimit());
+        Assertions.assertFalse(settings.deliveriesSuspended());
+    }
+
+    @Test
+    void nonPositiveBotGuardValuesFallBackToTheirDefaults() {
+        DiscordSettings settings = settingsWithBotGuard(-5L, -1, false);
+
+        Assertions.assertEquals(Duration.ofMinutes(5), settings.resolvedBotFailurePause());
+        Assertions.assertEquals(2, settings.botFailureLimit());
+    }
+
+    @Test
+    void botGuardKeysAreReadFromYamlUnderTheirKebabCaseNames() throws Exception {
+        ConfigurationNode root = YamlConfigurationLoader.builder()
+                .source(() -> new BufferedReader(new StringReader("""
+                        bot-token: "token"
+                        message-format: embed
+                        embed-color: "#5865F2"
+                        link-providers:
+                          - embedded
+                        bot-failure-pause-seconds: 60
+                        bot-failure-limit: 1
+                        deliveries-suspended: true
+                        """)))
+                .build()
+                .load();
+        DiscordSettings settings = root.get(DiscordSettings.class);
+
+        Assertions.assertNotNull(settings);
+        Assertions.assertEquals(Duration.ofSeconds(60), settings.resolvedBotFailurePause());
+        Assertions.assertEquals(1, settings.botFailureLimit());
+        Assertions.assertTrue(settings.deliveriesSuspended());
     }
 }

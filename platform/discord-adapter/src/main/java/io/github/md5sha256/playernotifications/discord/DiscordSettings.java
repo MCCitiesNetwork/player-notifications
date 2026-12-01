@@ -34,6 +34,11 @@ import java.util.List;
  * @param dmLimitPerRecipientPerMinute most DMs one Discord user is sent per minute
  * @param dmLimitPerRecipientPerHour   most DMs one Discord user is sent per hour
  * @param dmLimitGlobalPerMinute       most DMs the bot sends per minute in total
+ * @param botFailurePauseSeconds       how long every DM backs off after Discord refuses the bot
+ * @param botFailureLimit              the bot-level failure, counted in a row, that suspends every DM
+ * @param deliveriesSuspended          whether DMs start suspended; the plugin writes this key itself when
+ *                                     it suspends the bot and when an operator re-enables it — see
+ *                                     {@link YamlLineSuspensionFlag}
  */
 @ConfigSerializable
 public record DiscordSettings(
@@ -72,7 +77,16 @@ public record DiscordSettings(
         int dmLimitPerRecipientPerHour,
 
         @Setting("dm-limit-global-per-minute")
-        int dmLimitGlobalPerMinute
+        int dmLimitGlobalPerMinute,
+
+        @Setting("bot-failure-pause-seconds")
+        long botFailurePauseSeconds,
+
+        @Setting("bot-failure-limit")
+        int botFailureLimit,
+
+        @Setting("deliveries-suspended")
+        boolean deliveriesSuspended
 ) {
 
     /** Discord's own "blurple", used when {@code embed-color} cannot be parsed. */
@@ -96,6 +110,12 @@ public record DiscordSettings(
     /** Used when {@code dm-limit-global-per-minute} is absent or non-positive. */
     public static final int DEFAULT_DM_GLOBAL_PER_MINUTE = 120;
 
+    /** Used when {@code bot-failure-pause-seconds} is absent or non-positive. Five minutes. */
+    public static final long DEFAULT_BOT_FAILURE_PAUSE_SECONDS = 300L;
+
+    /** Used when {@code bot-failure-limit} is absent or non-positive: the second failure in a row suspends. */
+    public static final int DEFAULT_BOT_FAILURE_LIMIT = 2;
+
     public DiscordSettings {
         if (deliveryTimeoutSeconds <= 0) {
             deliveryTimeoutSeconds = DEFAULT_DELIVERY_TIMEOUT_SECONDS;
@@ -114,14 +134,15 @@ public record DiscordSettings(
         if (dmLimitGlobalPerMinute <= 0) {
             dmLimitGlobalPerMinute = DEFAULT_DM_GLOBAL_PER_MINUTE;
         }
+        // Neither "never back off" nor "suspend before any failure" is a setting.
+        if (botFailurePauseSeconds <= 0) {
+            botFailurePauseSeconds = DEFAULT_BOT_FAILURE_PAUSE_SECONDS;
+        }
+        if (botFailureLimit <= 0) {
+            botFailureLimit = DEFAULT_BOT_FAILURE_LIMIT;
+        }
     }
 
-    /**
-     * Whether the bot registers {@code /mail} and {@code /notifications}, defaulting to {@code true}.
-     *
-     * <p>{@code false} leaves {@code /link} registered, so a server that wants Discord as a delivery
-     * medium only can have that without also exposing mail sending from Discord.
-     */
     /**
      * The number of undeliverable DMs in a row that pauses DMs to a Discord user: the pause happens when the
      * count <em>reaches</em> this, so {@code 2} pauses on the second failure and {@code 1} on the first. An
@@ -134,8 +155,19 @@ public record DiscordSettings(
                 : this.dmFailureLimit;
     }
 
+    /**
+     * Whether the bot registers {@code /mail} and {@code /notifications}, defaulting to {@code true}.
+     *
+     * <p>{@code false} leaves {@code /link} registered, so a server that wants Discord as a delivery
+     * medium only can have that without also exposing mail sending from Discord.
+     */
     public boolean resolvedCommandsEnabled() {
         return this.commandsEnabled == null || this.commandsEnabled;
+    }
+
+    /** How long every DM backs off after Discord refuses the bot. */
+    public @NotNull Duration resolvedBotFailurePause() {
+        return Duration.ofSeconds(this.botFailurePauseSeconds);
     }
 
     /** How long an issued {@code /notifications link discord} code stays redeemable. */

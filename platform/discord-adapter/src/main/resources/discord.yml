@@ -77,3 +77,19 @@ dm-failure-limit: 2
 dm-limit-per-recipient-per-minute: 5
 dm-limit-per-recipient-per-hour: 30
 dm-limit-global-per-minute: 120
+
+# When Discord refuses the BOT rather than one user (rate limiting, a quarantined or flagged application,
+# Discord errors, no answer within delivery-timeout-seconds), every Discord DM backs off for this many
+# seconds. Then one DM is tried: if Discord accepts it, DMs carry on; if not, that is the next failure in
+# a row. Notifications held back meanwhile stay unread. 0 or less means the default (300, five minutes).
+bot-failure-pause-seconds: 300
+
+# The bot-level failure, counted in a row, that SUSPENDS every Discord DM until an operator runs
+# /notifications discord enable. Default 2: the first failure backs off, and a failed try after the
+# backoff suspends. 1 suspends on the first failure; 0 or less means the default.
+bot-failure-limit: 2
+
+# Whether Discord DMs are suspended. The plugin writes this line itself: true when it suspends the bot,
+# false when an operator runs /notifications discord enable. It is read at startup, so a suspension
+# survives a restart; editing it by hand takes effect on the next restart.
+deliveries-suspended: false
