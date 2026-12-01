@@ -43,6 +43,9 @@ import java.util.logging.Logger;
  *     <li>Every send spends from a {@link DiscordDmBudget}; an exhausted budget is {@code UNREACHABLE}.</li>
  *     <li>The store failing before a send means <em>no send</em> (fail closed): sending blind is exactly
  *     what this exists to stop.</li>
+ *     <li>Every send goes through the bot-wide {@link DiscordBotGuard}. A {@link SendOutcome.Failed} —
+ *     Discord refusing the <em>bot</em>, not one user — backs off every DM, and the next one in a row
+ *     suspends them until an operator runs {@value DiscordBotControl#ENABLE_COMMAND}.</li>
  * </ul>
  */
 public final class DiscordDmSink implements NotificationSink {
@@ -54,6 +57,8 @@ public final class DiscordDmSink implements NotificationSink {
     private final DiscordDmBudget budget;
     private final int failureLimit;
     private final DiscordDmPauseControl pauses;
+    private final DiscordBotGuard guard;
+    private final DiscordBotControl botControl;
     private final Consumer<UUID> pausedCallback;
     private final Logger logger;
     private final BooleanSupplier mainThreadCheck;
@@ -61,6 +66,8 @@ public final class DiscordDmSink implements NotificationSink {
     /**
      * @param failureLimit   undeliverable DMs in a row allowed before a user is paused
      * @param pauses         answers {@link #resume}, the player's way to lift a pause this sink imposed
+     * @param guard          the bot-wide circuit breaker every send goes through
+     * @param botControl     persists and announces what the guard does, and answers operators
      * @param pausedCallback told the player whose Discord account this sink has just paused, once per
      *                       pause, on the delivery thread
      */
@@ -72,10 +79,12 @@ public final class DiscordDmSink implements NotificationSink {
             @NotNull DiscordDmBudget budget,
             int failureLimit,
             @NotNull DiscordDmPauseControl pauses,
+            @NotNull DiscordBotGuard guard,
+            @NotNull DiscordBotControl botControl,
             @NotNull Consumer<UUID> pausedCallback,
             @NotNull Logger logger) {
-        this(accounts, factory, messenger, failures, budget, failureLimit, pauses, pausedCallback, logger,
-                DiscordDmSink::isServerMainThread);
+        this(accounts, factory, messenger, failures, budget, failureLimit, pauses, guard, botControl,
+                pausedCallback, logger, DiscordDmSink::isServerMainThread);
     }
 
     /** Visible for testing: lets a test drive the main-thread guard without a running server. */
@@ -87,6 +96,8 @@ public final class DiscordDmSink implements NotificationSink {
             @NotNull DiscordDmBudget budget,
             int failureLimit,
             @NotNull DiscordDmPauseControl pauses,
+            @NotNull DiscordBotGuard guard,
+            @NotNull DiscordBotControl botControl,
             @NotNull Consumer<UUID> pausedCallback,
             @NotNull Logger logger,
             @NotNull BooleanSupplier mainThreadCheck) {
@@ -97,6 +108,8 @@ public final class DiscordDmSink implements NotificationSink {
         this.budget = budget;
         this.failureLimit = failureLimit;
         this.pauses = pauses;
+        this.guard = guard;
+        this.botControl = botControl;
         this.pausedCallback = pausedCallback;
         this.logger = logger;
         this.mainThreadCheck = mainThreadCheck;
@@ -135,6 +148,11 @@ public final class DiscordDmSink implements NotificationSink {
                     + "this sink blocks on a Discord round trip");
             return DeliveryResult.UNREACHABLE;
         }
+        // First, so a backed-off or suspended bot costs no account lookup, database read or budget.
+        if (this.guard.isBlocked()) {
+            this.logger.fine(() -> "Discord DMs are backing off or suspended; not sending to " + target);
+            return DeliveryResult.UNREACHABLE;
+        }
 
         Optional<Long> discordId;
         try {
@@ -162,17 +180,27 @@ public final class DiscordDmSink implements NotificationSink {
             this.logger.fine(() -> "Discord DMs to " + target + " are paused; not sending");
             return DeliveryResult.UNSUPPORTED;
         }
+        MessageCreateData message = withMailNoticeButton(this.factory.create(notification), notification);
+
+        // The guard's permit before the budget, so a refused permit (another delivery is already probing)
+        // spends no budget; a refused budget hands the permit back, so a probe is never left dangling.
+        Optional<DiscordBotGuard.Permit> permit = this.guard.tryAcquire();
+        if (permit.isEmpty()) {
+            return DeliveryResult.UNREACHABLE;
+        }
         if (!this.budget.tryAcquire(id)) {
+            this.guard.released(permit.get());
             this.logger.fine(() -> "Discord DM budget exhausted for " + target + "; deferring");
             return DeliveryResult.UNREACHABLE;
         }
 
-        MessageCreateData message = withMailNoticeButton(this.factory.create(notification), notification);
         SendOutcome outcome;
         try {
             outcome = this.messenger.send(id, message);
         } catch (RuntimeException exception) {
-            // Never propagate: RenderingProcessor's fan-out must reach the other media.
+            // Never propagate: RenderingProcessor's fan-out must reach the other media. Not counted against
+            // the bot: a throw is this side's failure, not Discord refusing it.
+            this.guard.released(permit.get());
             this.logger.log(Level.WARNING,
                     "Failed to send a Discord DM to " + target, exception);
             return DeliveryResult.UNREACHABLE;
@@ -180,17 +208,26 @@ public final class DiscordDmSink implements NotificationSink {
 
         return switch (outcome) {
             case SendOutcome.Delivered delivered -> {
+                this.guard.succeeded(permit.get());
                 if (state.consecutiveFailures() > 0) {
                     resetQuietly(id, target);
                 }
                 yield DeliveryResult.DELIVERED;
             }
             case SendOutcome.RecipientRefused refused -> {
+                // Discord answered, so the bot itself is being accepted.
+                this.guard.succeeded(permit.get());
                 recordFailure(id, target);
                 yield DeliveryResult.UNSUPPORTED;
             }
-            case SendOutcome.Failed failed -> DeliveryResult.UNREACHABLE;
-            case SendOutcome.NotSent notSent -> DeliveryResult.UNREACHABLE;
+            case SendOutcome.Failed failed -> {
+                this.botControl.handle(this.guard.failed(permit.get(), failed.reason()));
+                yield DeliveryResult.UNREACHABLE;
+            }
+            case SendOutcome.NotSent notSent -> {
+                this.guard.released(permit.get());
+                yield DeliveryResult.UNREACHABLE;
+            }
         };
     }
 

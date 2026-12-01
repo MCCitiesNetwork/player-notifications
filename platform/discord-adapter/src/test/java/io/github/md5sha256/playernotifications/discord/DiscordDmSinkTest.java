@@ -10,6 +10,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -73,13 +75,26 @@ class DiscordDmSinkTest {
 
     private static final int FAILURE_LIMIT = 2;
 
+    private static final Duration BOT_BACKOFF = Duration.ofMinutes(5);
+
     private FakeDiscordDmFailureStore failures;
     private List<UUID> paused;
+    private MutableClock clock;
+    private DiscordBotGuard guard;
+    private List<Boolean> suspensionWrites;
 
     @BeforeEach
     void setUp() {
         this.failures = new FakeDiscordDmFailureStore();
         this.paused = new ArrayList<>();
+        this.clock = MutableClock.atEpoch();
+        this.guard = new DiscordBotGuard(BOT_BACKOFF, 2, false, this.clock);
+        this.suspensionWrites = new ArrayList<>();
+    }
+
+    private DiscordBotControl botControl() {
+        return new DiscordBotControl(this.guard, this.suspensionWrites::add, notice -> {
+        }, this.clock, ZoneOffset.UTC, LOGGER);
     }
 
     /** A budget no test reaches unless it means to. */
@@ -97,7 +112,8 @@ class DiscordDmSinkTest {
 
     private DiscordDmSink sink(DiscordAccountProvider accounts, DiscordMessenger messenger, DiscordDmBudget budget) {
         return new DiscordDmSink(accounts, FACTORY, messenger, this.failures, budget, FAILURE_LIMIT,
-                new DiscordDmPauseControl(accounts, this.failures, FAILURE_LIMIT, LOGGER), this.paused::add, LOGGER);
+                new DiscordDmPauseControl(accounts, this.failures, FAILURE_LIMIT, LOGGER), this.guard, botControl(),
+                this.paused::add, LOGGER);
     }
 
     @Test
@@ -204,7 +220,7 @@ class DiscordDmSinkTest {
         DiscordAccountProvider accounts = new FixedProvider(Optional.of(1L));
         DiscordDmSink sink = new DiscordDmSink(accounts, FACTORY, messenger, this.failures, roomyBudget(),
                 FAILURE_LIMIT, new DiscordDmPauseControl(accounts, this.failures, FAILURE_LIMIT, LOGGER),
-                this.paused::add, LOGGER, () -> true);
+                this.guard, botControl(), this.paused::add, LOGGER, () -> true);
 
         Assertions.assertEquals(DeliveryResult.UNREACHABLE, sink.deliver(NOTIFICATION, PLAYER));
         Assertions.assertEquals(0, messenger.calls, "the sink must not block the main thread");
@@ -300,5 +316,116 @@ class DiscordDmSinkTest {
 
         Assertions.assertTrue(reply.isPresent(), "the Discord DM medium supports resume");
         Assertions.assertFalse(this.failures.state(4242L).paused());
+    }
+
+    /** Counts lookups, so a test can tell that a blocked bot never got as far as resolving the account. */
+    private static final class CountingProvider implements DiscordAccountProvider {
+
+        private int lookups;
+
+        @Override
+        public String providerKey() {
+            return "counting";
+        }
+
+        @Override
+        public Optional<Long> discordIdFor(UUID playerUuid) {
+            this.lookups++;
+            return Optional.of(4242L);
+        }
+    }
+
+    @Test
+    void aSuspendedBotSendsNothingAndLooksNothingUp() {
+        this.guard = new DiscordBotGuard(BOT_BACKOFF, 2, true, this.clock);
+        CountingProvider accounts = new CountingProvider();
+        RecordingMessenger messenger = RecordingMessenger.returning(SendOutcome.DELIVERED);
+        this.failures.failNext = true;
+
+        Assertions.assertEquals(DeliveryResult.UNREACHABLE, sink(accounts, messenger).deliver(NOTIFICATION, PLAYER));
+        Assertions.assertEquals(0, messenger.calls);
+        Assertions.assertEquals(0, accounts.lookups, "a blocked bot costs no account lookup");
+        Assertions.assertTrue(this.failures.failNext, "nor a failure-store read");
+    }
+
+    @Test
+    void aBotFailureBacksOffTheNextDelivery() {
+        RecordingMessenger messenger = RecordingMessenger.returning(new SendOutcome.Failed("429"));
+        DiscordDmSink sink = sink(linked(4242L), messenger);
+
+        sink.deliver(NOTIFICATION, PLAYER);
+        Assertions.assertEquals(DeliveryResult.UNREACHABLE, sink.deliver(NOTIFICATION, PLAYER));
+
+        Assertions.assertEquals(1, messenger.calls, "nothing is sent while backing off");
+        Assertions.assertEquals(DiscordBotGuard.Phase.BACKING_OFF, this.guard.status().phase());
+        Assertions.assertEquals(DmFailureState.CLEAN, this.failures.state(4242L), "the user is not blamed");
+    }
+
+    @Test
+    void theFailedTryAfterTheBackoffSuspendsAndWritesTheFlag() {
+        RecordingMessenger messenger = RecordingMessenger.returning(new SendOutcome.Failed("429"));
+        DiscordDmSink sink = sink(linked(4242L), messenger);
+
+        sink.deliver(NOTIFICATION, PLAYER);
+        this.clock.advance(BOT_BACKOFF.plusSeconds(1));
+        sink.deliver(NOTIFICATION, PLAYER);
+
+        Assertions.assertEquals(DiscordBotGuard.Phase.SUSPENDED, this.guard.status().phase());
+        Assertions.assertEquals(List.of(true), this.suspensionWrites);
+        Assertions.assertEquals(2, messenger.calls);
+    }
+
+    @Test
+    void aDeliveredTryAfterTheBackoffReactivates() {
+        this.guard.failed(this.guard.tryAcquire().orElseThrow(), "429");
+        this.clock.advance(BOT_BACKOFF.plusSeconds(1));
+
+        Assertions.assertEquals(DeliveryResult.DELIVERED,
+                sink(linked(4242L), RecordingMessenger.returning(SendOutcome.DELIVERED)).deliver(NOTIFICATION, PLAYER));
+        Assertions.assertEquals(DiscordBotGuard.Phase.ACTIVE, this.guard.status().phase());
+    }
+
+    @Test
+    void aRecipientRefusalDoesNotTripTheGuard() {
+        sink(linked(4242L), RecordingMessenger.returning(SendOutcome.RECIPIENT_REFUSED)).deliver(NOTIFICATION, PLAYER);
+
+        Assertions.assertEquals(DiscordBotGuard.Phase.ACTIVE, this.guard.status().phase());
+    }
+
+    @Test
+    void aSendThatNeverLeftReleasesTheTry() {
+        this.guard.failed(this.guard.tryAcquire().orElseThrow(), "429");
+        this.clock.advance(BOT_BACKOFF.plusSeconds(1));
+
+        sink(linked(4242L), RecordingMessenger.returning(SendOutcome.NOT_SENT)).deliver(NOTIFICATION, PLAYER);
+
+        Assertions.assertFalse(this.guard.isBlocked(), "the next delivery may try again");
+        Assertions.assertEquals(1, this.guard.status().consecutiveFailures());
+    }
+
+    @Test
+    void aThrowingMessengerReleasesTheTryRatherThanCountingIt() {
+        this.guard.failed(this.guard.tryAcquire().orElseThrow(), "429");
+        this.clock.advance(BOT_BACKOFF.plusSeconds(1));
+
+        sink(linked(4242L), RecordingMessenger.throwing()).deliver(NOTIFICATION, PLAYER);
+
+        Assertions.assertFalse(this.guard.isBlocked());
+        Assertions.assertEquals(1, this.guard.status().consecutiveFailures());
+    }
+
+    @Test
+    void aBudgetRefusalReleasesTheTry() {
+        DiscordDmBudget tight = new DiscordDmBudget(1, 1, 1, Clock.systemUTC());
+        tight.tryAcquire(4242L);
+        this.guard.failed(this.guard.tryAcquire().orElseThrow(), "429");
+        this.clock.advance(BOT_BACKOFF.plusSeconds(1));
+        RecordingMessenger messenger = RecordingMessenger.returning(SendOutcome.DELIVERED);
+
+        Assertions.assertEquals(DeliveryResult.UNREACHABLE,
+                sink(linked(4242L), messenger, tight).deliver(NOTIFICATION, PLAYER));
+
+        Assertions.assertEquals(0, messenger.calls);
+        Assertions.assertFalse(this.guard.isBlocked(), "a refused budget must not leave the bot stuck probing");
     }
 }

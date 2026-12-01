@@ -68,6 +68,13 @@ public final class NotificationsCommand {
 
     public static final String TEST_PERMISSION = "playernotifications.command.test";
 
+    /**
+     * {@code /notifications discord status|enable}: an operator's view of, and switch for, the Discord bot's
+     * bot-wide backoff and suspension. The Discord adapter also tells online holders of this permission when
+     * it suspends the bot.
+     */
+    public static final String DISCORD_PERMISSION = "playernotifications.command.discord";
+
     private static final String DEFAULT_TEST_MESSAGE = "This is a test notification.";
 
     private static final String PROVIDER_ARGUMENT = "provider";

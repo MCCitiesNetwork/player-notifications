@@ -20,6 +20,8 @@ import io.github.md5sha256.playernotifications.paper.mail.MailSender;
 import io.github.md5sha256.playernotifications.paper.preferences.session.PreferenceSessionManager;
 import io.github.md5sha256.playernotifications.discord.schema.DiscordSchemaMigrator;
 import io.github.md5sha256.playernotifications.paper.PlayerNotificationsPlugin;
+import io.github.md5sha256.playernotifications.paper.command.NotificationsCommand;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
@@ -33,6 +35,7 @@ import java.io.InputStream;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -156,8 +159,25 @@ public final class DiscordModule implements PluginModule<PlayerNotificationsPlug
         });
         this.pauseJoinListener = new DiscordDmPauseJoinListener(dmPauses, asyncExecutor, logger);
         plugin.getServer().getPluginManager().registerEvents(this.pauseJoinListener, plugin);
+        DiscordBotGuard botGuard = new DiscordBotGuard(settings.resolvedBotFailurePause(),
+                settings.botFailureLimit(), settings.deliveriesSuspended(), Clock.systemUTC());
+        if (settings.deliveriesSuspended()) {
+            logger.warning("Discord DMs start suspended (" + YamlLineSuspensionFlag.KEY + " is true in "
+                    + CONFIG_RESOURCE + "); run " + DiscordBotControl.ENABLE_COMMAND + " to turn them back on");
+        }
+        // Operators are told on the main thread; the transition happens on a delivery thread.
+        Consumer<Component> operatorNotice = notice -> Bukkit.getScheduler().runTask(plugin, () -> {
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                if (player.hasPermission(NotificationsCommand.DISCORD_PERMISSION)) {
+                    player.sendMessage(notice);
+                }
+            }
+        });
+        DiscordBotControl botControl = new DiscordBotControl(botGuard,
+                new YamlLineSuspensionFlag(dataPath.resolve(CONFIG_RESOURCE)), operatorNotice, Clock.systemUTC(),
+                ZoneId.systemDefault(), logger);
         plugin.sinkRegistry().registerSink(new DiscordDmSink(accounts, factory, messenger, dmFailures, dmBudget,
-                settings.resolvedDmFailureLimit(), dmPauses, onPaused, logger));
+                settings.resolvedDmFailureLimit(), dmPauses, botGuard, botControl, onPaused, logger));
         logger.info("Discord adapter registered for medium '" + DiscordMedia.DM
                 + "' (format: " + settings.resolvedMessageFormat() + ")");
     }
