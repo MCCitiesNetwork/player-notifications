@@ -80,6 +80,9 @@ Status status()                        // phase, consecutive failures, limit, ba
   burst costs one failure.
 - In-flight successes from an older generation do not reset the count either: they say nothing about
   whether Discord is accepting the bot *now*.
+- A `RecipientRefused` counts as a success for the guard: Discord answered with a per-user verdict, which
+  means it is accepting the bot's requests. So a probe that hits a user with closed DMs reactivates the bot
+  (and counts against that user, as before).
 
 ### 3. The sink (`DiscordDmSink.deliver`)
 
