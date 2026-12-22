@@ -274,6 +274,6 @@ unlike `mail-send-cooldown-seconds` it needs no boxed type to tell an absent key
   limits above bound how often that can happen, but not what it says.
 - **The mail cooldown is per sender**, so alts get around it. The recipient-side DM cap still applies to
   them, but chat spam from alts does not.
-- **`RenderingProcessor` keeps warning** "No sink delivered …" on each pass for a paused Discord-only
-  player. That is log noise, not a DM, and the same as for an unlinked one today.
+- **A paused Discord-only player still causes a warning**, as an unlinked one does: one per delivery pass
+  since `2026-12-22-medium-reachability-design.md`, where it used to be one per notification.
 - **A failure from before this change is not counted:** every user starts at zero failures.

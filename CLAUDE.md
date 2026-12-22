@@ -76,7 +76,7 @@ Dependency direction **platform → core → api**; `api` depends only on Paper.
   - `api.render` — `RenderableNotification` (Component title+body, **no Player/Audience**),
     `NotificationRenderer<T>`, `NotificationSink` (`DELIVERED`/`UNREACHABLE`/`UNSUPPORTED`; defaults
     `resume` — empty = the medium never pauses a player — and `operatorStatus`/`reenable` — empty = it never
-    stops itself for everyone),
+    stops itself for everyone; `reachability` — `REACHABLE`, must have no side effects), `ReachableMedia`,
     `NotificationPreferences` (`SILENCED_MEDIUM = "none"`, not a sink; `isMuted` default `false`),
     `RenderingProcessor<T>`, sinks `ChatSink`/`DialogSink`.
   - `api.category`, `api.link` (`AccountLinkProvider`/`Registry`, on the plugin, not the service),
@@ -133,7 +133,12 @@ Design: `…/specs/2026-07-27-notification-renderers-design.md`.
   the mute). `mail`'s RETAIN processor relies on this — **do not remove or fold it into the renderer path**.
 - **Fan-out is MARK_SEEN-wins**: any `DELIVERED` marks seen (not deleted). Seen is never pushed again.
   Partial delivery is silent but not lossy. A throwing sink counts as `UNREACHABLE`.
-- `SILENCED_MEDIUM` is filtered in `RenderingProcessor` (retain unread). The **mute gate** is at the top
+- **Reachability:** each pass builds one `ReachableMedia` per player, which asks each preferred medium
+  `NotificationSink#reachability` once and drops those that cannot reach them (offline; unlinked or paused
+  Discord). None left = retained without decoding or rendering. A sink answering `UNSUPPORTED` to `deliver` is
+  dropped for the rest of the pass. One warning per pass, only when *every* medium is `UNSUPPORTED`.
+  Explicit processors are not subject to it; `Broadcaster` and `MailNotifier` do not use it.
+- `SILENCED_MEDIUM` is filtered in `ReachableMedia` (retain unread). The **mute gate** is at the top
   of `NotificationDelivery.deliver`.
 - Components are the lingua franca: no click-event-dependent bodies; no actions/buttons in notifications.
 - **`ChatSink` returns `UNREACHABLE` for an offline player.** (Docs once claimed otherwise; that caused a bug.)
@@ -173,6 +178,7 @@ Preference resolution, `preferredMedia(player, dataType)`: exact rows → `*` ro
 | EssentialsX converter | `/essmailconvert preview|confirm`, not idempotent; entry class must name no EssentialsX type (check with `javap`). | `2026-08-20-essentials-mail-converter-design.md` |
 | Inbox | Delivery marks seen; dismiss deletes target row. `null` filter = none, empty = match nothing. **A `multiAction` dialog with zero buttons fails to encode.** | `2026-08-07-notification-inbox-design.md` |
 | Inbox filtering | `/notifications` opens a category picker; commands are never filtered. | `2026-08-23-filtered-inbox-design.md` |
+| Medium reachability | Media are asked once per player per pass, so an unread backlog costs no repeated attempts. | `2026-12-22-medium-reachability-design.md` |
 | Global mute | `PlayerNotificationMute` table; never touches preference rows. | `2026-08-20-global-mute-design.md` |
 | Immediate delivery API | Other plugins push now, transiently, or to a permission audience. Offline audiences need LuckPerms (`OfflineLookupUnavailableException` otherwise). The audience overload replaces the notification's own target. Adding abstract methods broke external `NotificationService` implementors — accepted. `PersistentBroadcaster` pushes through the batch; `Broadcaster` (transient, `--bypass`) keeps its own loop. | `2026-11-19-immediate-delivery-api-design.md` |
 | Type names | `type-names.yml` > module `registerDisplayName` > title-cased key. | `2026-08-23-configurable-type-names-design.md` |
@@ -281,6 +287,7 @@ None of these manual checklists has been run, except where the row says otherwis
 | Console mail / MiniMessage | `2026-08-20-console-mail-and-minimessage.md` | 3 |
 | Global mute | `2026-08-20-global-mute.md` | — |
 | Immediate delivery API | `2026-11-19-immediate-delivery-api.md` | 3 — **partly run 2026-11-19**: batched `/notifications send` and `/broadcast --persistent` (online, offline-unread, join push, mute, offline Discord DM) verified; the API methods called from another plugin, transient API sends and LuckPerms `--offline` not |
+| Medium reachability | `2026-12-22-medium-reachability.md` | 4 (`ChatSink`/`DialogSink#reachability`; an offline, unlinked player logs no warning and gets the backlog on join) |
 | Broadcast | `2026-08-21-broadcast-command.md` | 4 |
 | Persistent/offline broadcast | `2026-08-29-persistent-offline-broadcast.md` | — |
 | Operator-defined types | `2026-08-30-operator-defined-notification-types.md` | — |
