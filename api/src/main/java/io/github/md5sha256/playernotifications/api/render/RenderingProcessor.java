@@ -5,13 +5,8 @@ import io.github.md5sha256.playernotifications.api.processor.NotificationDisposi
 import io.github.md5sha256.playernotifications.api.processor.NotificationProcessor;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Logger;
 
@@ -22,22 +17,21 @@ import java.util.logging.Logger;
  *
  * <p>{@link #receiveNotification(Object, UUID)}:
  * <ol>
- *     <li>Resolves the target's {@link NotificationPreferences#preferredMedia(UUID) preferred media},
- *     dropping {@link NotificationPreferences#SILENCED_MEDIUM}. If nothing deliverable remains, logs at
- *     {@code fine} and returns {@link NotificationDisposition#RETAIN}, leaving the notification unread
- *     in the player's inbox — a silence means "do not interrupt me", not "throw this away".</li>
+ *     <li>Resolves the media worth attempting through {@link ReachableMedia}: those the target prefers,
+ *     minus {@link NotificationPreferences#SILENCED_MEDIUM}, any with no registered sink, and any whose sink
+ *     says it cannot reach the target. If none remain, returns {@link NotificationDisposition#RETAIN}
+ *     without rendering, leaving the notification unread in the player's inbox — a silence means "do not
+ *     interrupt me", not "throw this away".</li>
  *     <li>Renders the payload once into a {@link RenderableNotification}.</li>
- *     <li>Delivers to the sink registered for each preferred medium. A medium with no registered sink
- *     is logged at {@code fine} and skipped — the sink may simply not be installed yet.</li>
+ *     <li>Delivers to each of those sinks. One that answers {@link DeliveryResult#UNSUPPORTED} is dropped for
+ *     the rest of the pass.</li>
  *     <li>Folds the results: returns {@link NotificationDisposition#MARK_SEEN} if any sink reported
  *     {@link DeliveryResult#DELIVERED}, otherwise {@link NotificationDisposition#RETAIN}.</li>
  *     <li>If at least one sink delivered and another did not, logs which media were dropped so the
  *     partial-delivery limitation is observable: {@link DeliveryResult#UNREACHABLE} at {@code fine}
- *     (expected and transient), {@link DeliveryResult#UNSUPPORTED} at {@code warning} (a standing
- *     misconfiguration an operator should fix). If nothing was delivered and at least one medium
- *     reported {@link DeliveryResult#UNSUPPORTED}, logs a {@code warning} naming those media — a
- *     player whose only preferred media are permanently unsupported would otherwise accumulate
- *     notifications until expiry with no operator-visible signal.</li>
+ *     (expected and transient), {@link DeliveryResult#UNSUPPORTED} at {@code warning} (the sink said it
+ *     could reach the player and was then refused). If nothing was delivered,
+ *     {@link ReachableMedia#warnIfNoneSupported} reports a player no medium can ever reach.</li>
  * </ol>
  *
  * <p>A sink throwing a {@link RuntimeException} is caught, logged, and treated as
@@ -69,28 +63,48 @@ public final class RenderingProcessor<T> implements NotificationProcessor<T> {
         this.logger = logger;
     }
 
+    /**
+     * Delivers one payload on its own, asking each medium afresh. A caller with several payloads for the same
+     * player should share one {@link ReachableMedia} through {@link #receiveNotification(Object,
+     * ReachableMedia)} instead.
+     */
     @Override
     public @NotNull NotificationDisposition receiveNotification(@NotNull T payload, @NotNull UUID target) {
-        Set<String> media = new LinkedHashSet<>(this.preferences.preferredMedia(target, this.dataType));
-        media.remove(NotificationPreferences.SILENCED_MEDIUM);
-        if (media.isEmpty()) {
-            this.logger.fine(() -> "No deliverable media for " + target + "; leaving notification unread");
+        return receiveNotification(payload,
+                new ReachableMedia(target, this.sinks, this.preferences, this.logger));
+    }
+
+    /**
+     * Delivers one payload of a pass to {@link ReachableMedia#player()}, reusing what the pass already knows
+     * about which media can reach them.
+     */
+    public @NotNull NotificationDisposition receiveNotification(@NotNull T payload,
+                                                                @NotNull ReachableMedia media) {
+        UUID target = media.player();
+        Map<String, NotificationSink> reachable = media.forType(this.dataType);
+        if (reachable.isEmpty()) {
+            this.logger.fine(() -> "No medium can reach " + target + " now; leaving notification unread");
+            media.warnIfNoneSupported(this.dataType);
             return NotificationDisposition.RETAIN;
         }
 
         RenderableNotification rendered = this.renderer.render(payload, target);
 
         Map<String, DeliveryResult> results = new LinkedHashMap<>();
-        for (String medium : media) {
-            Optional<NotificationSink> sink = this.sinks.getSink(medium);
-            if (sink.isEmpty()) {
-                this.logger.fine(() -> "No sink registered for medium '" + medium + "'; skipping");
-                continue;
+        reachable.forEach((medium, sink) -> {
+            DeliveryResult result = deliverSafely(sink, rendered, target);
+            if (result == DeliveryResult.UNSUPPORTED) {
+                media.markUnsupported(medium);
             }
-            results.put(medium, deliverSafely(sink.get(), rendered, target));
-        }
+            results.put(medium, result);
+        });
 
-        return fold(results, target);
+        if (results.containsValue(DeliveryResult.DELIVERED)) {
+            logDropped(results);
+            return NotificationDisposition.MARK_SEEN;
+        }
+        media.warnIfNoneSupported(this.dataType);
+        return NotificationDisposition.RETAIN;
     }
 
     @NotNull
@@ -103,36 +117,6 @@ public final class RenderingProcessor<T> implements NotificationProcessor<T> {
             this.logger.warning("Sink '" + sink.mediumKey() + "' threw while delivering to " + target
                     + "; treating as UNREACHABLE: " + e.getMessage());
             return DeliveryResult.UNREACHABLE;
-        }
-    }
-
-    @NotNull
-    private NotificationDisposition fold(@NotNull Map<String, DeliveryResult> results, @NotNull UUID target) {
-        boolean anyDelivered = results.containsValue(DeliveryResult.DELIVERED);
-        if (anyDelivered) {
-            logDropped(results);
-            return NotificationDisposition.MARK_SEEN;
-        }
-        warnIfAllUnsupported(results, target);
-        return NotificationDisposition.RETAIN;
-    }
-
-    /**
-     * When nothing was delivered and at least one medium reported {@link DeliveryResult#UNSUPPORTED},
-     * logs a warning naming those media. This is the "player prefers only Discord and never links an
-     * account" case from the design doc's "Known limitations" — without this, the notification silently
-     * sits unread until {@code notifExpiryTime} with no operator-visible signal.
-     */
-    private void warnIfAllUnsupported(@NotNull Map<String, DeliveryResult> results, @NotNull UUID target) {
-        List<String> unsupported = new ArrayList<>();
-        for (Map.Entry<String, DeliveryResult> entry : results.entrySet()) {
-            if (entry.getValue() == DeliveryResult.UNSUPPORTED) {
-                unsupported.add(entry.getKey());
-            }
-        }
-        if (!unsupported.isEmpty()) {
-            this.logger.warning("No sink delivered notification to " + target + "; unsupported media: "
-                    + unsupported + ". This is a standing misconfiguration.");
         }
     }
 
@@ -149,8 +133,7 @@ public final class RenderingProcessor<T> implements NotificationProcessor<T> {
                 case UNREACHABLE -> this.logger.fine(() -> "Medium '" + entry.getKey()
                         + "' was unreachable while another medium delivered; notification marked seen");
                 case UNSUPPORTED -> this.logger.warning("Medium '" + entry.getKey()
-                        + "' does not support this player while another medium delivered; notification"
-                        + " marked seen. This is a standing misconfiguration.");
+                        + "' refused this player while another medium delivered; notification marked seen");
             }
         }
     }
