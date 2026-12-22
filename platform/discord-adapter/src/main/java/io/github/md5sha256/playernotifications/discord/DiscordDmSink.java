@@ -2,6 +2,7 @@ package io.github.md5sha256.playernotifications.discord;
 
 import io.github.md5sha256.playernotifications.api.render.DeliveryResult;
 import io.github.md5sha256.playernotifications.api.render.NotificationSink;
+import io.github.md5sha256.playernotifications.api.render.Reachability;
 import io.github.md5sha256.playernotifications.api.render.RenderableNotification;
 import io.github.md5sha256.playernotifications.discord.command.MailNoticeButton;
 import net.dv8tion.jda.api.utils.messages.MessageCreateBuilder;
@@ -152,18 +153,58 @@ public final class DiscordDmSink implements NotificationSink {
         return Component.text("Direct message from the server's Discord bot");
     }
 
+    /**
+     * Unlinked and paused players are {@link Reachability#UNSUPPORTED}. Never contacts Discord, spends
+     * budget or takes a permit, so a pass may ask before it has anything to send.
+     */
+    @Override
+    public @NotNull Reachability reachability(@NotNull UUID target) {
+        return switch (resolve(target)) {
+            case Recipient.Found found -> Reachability.REACHABLE;
+            case Recipient.NotNow notNow -> Reachability.UNREACHABLE;
+            case Recipient.Unavailable unavailable -> Reachability.UNSUPPORTED;
+        };
+    }
+
     @Override
     public @NotNull DeliveryResult deliver(
             @NotNull RenderableNotification notification, @NotNull UUID target) {
+        return switch (resolve(target)) {
+            case Recipient.Found found -> send(notification, target, found.discordId(), found.state());
+            case Recipient.NotNow notNow -> DeliveryResult.UNREACHABLE;
+            case Recipient.Unavailable unavailable -> DeliveryResult.UNSUPPORTED;
+        };
+    }
+
+    /** Who a DM to a player would go to, or why there is nobody to send one to. */
+    private sealed interface Recipient {
+
+        record Found(long discordId, @NotNull DmFailureState state) implements Recipient {
+        }
+
+        /** The bot is stopped, or a lookup failed: worth trying in a later pass. */
+        record NotNow() implements Recipient {
+        }
+
+        /** No linked account, or a paused one. */
+        record Unavailable() implements Recipient {
+        }
+    }
+
+    /**
+     * Every check that can be made without contacting Discord. Shared by {@link #reachability} and
+     * {@link #deliver} so the two cannot disagree about who can be DMed.
+     */
+    private @NotNull Recipient resolve(@NotNull UUID target) {
         if (this.mainThreadCheck.getAsBoolean()) {
             this.logger.warning("Refusing to deliver a Discord DM on the main thread; "
                     + "this sink blocks on a Discord round trip");
-            return DeliveryResult.UNREACHABLE;
+            return new Recipient.NotNow();
         }
         // First, so a backed-off or suspended bot costs no account lookup, database read or budget.
         if (this.guard.isBlocked()) {
             this.logger.fine(() -> "Discord DMs are backing off or suspended; not sending to " + target);
-            return DeliveryResult.UNREACHABLE;
+            return new Recipient.NotNow();
         }
 
         Optional<Long> discordId;
@@ -172,10 +213,10 @@ public final class DiscordDmSink implements NotificationSink {
         } catch (RuntimeException exception) {
             this.logger.log(Level.WARNING,
                     "Failed to resolve a Discord account for " + target, exception);
-            return DeliveryResult.UNREACHABLE;
+            return new Recipient.NotNow();
         }
         if (discordId.isEmpty()) {
-            return DeliveryResult.UNSUPPORTED;
+            return new Recipient.Unavailable();
         }
 
         long id = discordId.get();
@@ -186,12 +227,17 @@ public final class DiscordDmSink implements NotificationSink {
         } catch (RuntimeException exception) {
             this.logger.log(Level.WARNING, "Could not read the Discord DM failure record for " + target
                     + "; not sending rather than risk DMing a user Discord refuses", exception);
-            return DeliveryResult.UNREACHABLE;
+            return new Recipient.NotNow();
         }
         if (state.paused()) {
             this.logger.fine(() -> "Discord DMs to " + target + " are paused; not sending");
-            return DeliveryResult.UNSUPPORTED;
+            return new Recipient.Unavailable();
         }
+        return new Recipient.Found(id, state);
+    }
+
+    private @NotNull DeliveryResult send(@NotNull RenderableNotification notification, @NotNull UUID target,
+                                         long id, @NotNull DmFailureState state) {
         MessageCreateData message = withMailNoticeButton(this.factory.create(notification), notification);
 
         // The guard's permit before the budget, so a refused permit (another delivery is already probing)
