@@ -25,6 +25,21 @@ public interface NotificationSink {
     @NotNull DeliveryResult deliver(@NotNull RenderableNotification notification, @NotNull UUID target);
 
     /**
+     * Whether this medium can reach the player at all, asked once per player per delivery pass so that a
+     * backlog of unread notifications does not cost one doomed attempt each.
+     *
+     * <p>Must have no side effects: it sends nothing, spends no rate limit and records no failure. It is
+     * advice rather than a guarantee, since the player may log off before the send, so {@link #deliver}
+     * must keep its own checks. May block, and is called on the delivery thread, like {@link #deliver}.
+     *
+     * <p>Defaults to {@link Reachability#REACHABLE}, so a sink written before this existed is attempted for
+     * every notification, as it always was.
+     */
+    default @NotNull Reachability reachability(@NotNull UUID target) {
+        return Reachability.REACHABLE;
+    }
+
+    /**
      * A human-readable name for this medium, used to label it in player-facing UI such as the
      * notification preferences dialog. Naming stays with the medium owner, consistent with the N + M
      * ownership model: whoever writes the sink names it.

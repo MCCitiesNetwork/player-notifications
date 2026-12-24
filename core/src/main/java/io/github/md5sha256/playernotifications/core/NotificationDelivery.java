@@ -7,6 +7,7 @@ import io.github.md5sha256.playernotifications.api.processor.NotificationProcess
 import io.github.md5sha256.playernotifications.api.render.NotificationPreferences;
 import io.github.md5sha256.playernotifications.api.render.NotificationRenderer;
 import io.github.md5sha256.playernotifications.api.render.NotificationSink;
+import io.github.md5sha256.playernotifications.api.render.ReachableMedia;
 import io.github.md5sha256.playernotifications.api.render.RenderableNotification;
 import io.github.md5sha256.playernotifications.api.render.RenderingProcessor;
 import io.github.md5sha256.playernotifications.api.serialize.PayloadSerializer;
@@ -51,6 +52,10 @@ import java.util.logging.Logger;
  * muted ({@link NotificationPreferences#isMuted(UUID)}); a muted player's due notifications are left
  * untouched entirely — not decoded, not dispatched, not marked seen — so the mute gate applies
  * uniformly to the renderer path and to bespoke processors alike.
+ *
+ * <p>Each pass asks every preferred medium once per player whether it can reach them
+ * ({@link ReachableMedia}). A notification no medium can deliver now is left unread without being decoded or
+ * rendered. Explicit processors are not subject to this.
  *
  * <p>Dispatch precedence: an explicitly registered {@link NotificationProcessor} always wins (so
  * bespoke processors keep working unchanged, at the cost of bypassing preferences). Otherwise, if a
@@ -179,8 +184,9 @@ public class NotificationDelivery {
                 if (this.preferences != null && this.preferences.isMuted(target)) {
                     this.logger.fine(() -> "Player " + target + " is muted; skipping delivery");
                 } else {
+                    ReachableMedia reachable = reachableMedia(target);
                     for (NotificationEntity notification : dueByPlayer.getOrDefault(target, List.of())) {
-                        if (dispatch(notification, target) == NotificationDisposition.MARK_SEEN) {
+                        if (dispatch(notification, target, reachable) == NotificationDisposition.MARK_SEEN) {
                             toMark.add(seenRow(target, notification));
                         }
                     }
@@ -226,9 +232,10 @@ public class NotificationDelivery {
             due = wrapper.notificationMapper().selectDueByPlayer(target, now);
         }
 
+        ReachableMedia reachable = reachableMedia(target);
         List<NotificationEntity> toMark = new ArrayList<>();
         for (NotificationEntity notification : due) {
-            if (dispatch(notification, target) == NotificationDisposition.MARK_SEEN) {
+            if (dispatch(notification, target, reachable) == NotificationDisposition.MARK_SEEN) {
                 toMark.add(notification);
             }
         }
@@ -269,8 +276,20 @@ public class NotificationDelivery {
                 this.preferences, dataType, this.logger).receiveNotification(notification, target);
     }
 
+    /**
+     * What one pass knows about the media that can reach {@code target}, shared by all of their
+     * notifications so that a backlog does not repeat the same checks. {@code null} when this loop has no
+     * rendering path, and so no media.
+     */
+    private @Nullable ReachableMedia reachableMedia(@NotNull UUID target) {
+        return this.sinkRegistry == null || this.preferences == null
+                ? null
+                : new ReachableMedia(target, this.sinkRegistry, this.preferences, this.logger);
+    }
+
     private @NotNull NotificationDisposition dispatch(@NotNull NotificationEntity notification,
-                                                      @NotNull UUID target) {
+                                                      @NotNull UUID target,
+                                                      @Nullable ReachableMedia reachable) {
         Optional<Class<?>> payloadClass = registry.resolvePayloadClass(notification.notifPayloadType());
         if (payloadClass.isEmpty()) {
             logger.fine(() -> "No payload mapping for data type '" + notification.notifPayloadType()
@@ -290,15 +309,19 @@ public class NotificationDelivery {
 
         Optional<? extends NotificationRenderer<?>> renderer =
                 registry.getRenderer(notification.notifPayloadType());
-        if (renderer.isPresent() && this.sinkRegistry != null && this.preferences != null) {
+        if (renderer.isPresent() && reachable != null) {
+            // Before decoding: nothing can be done with the payload unless a medium can reach the player.
+            if (reachable.forType(notification.notifPayloadType()).isEmpty()) {
+                logger.fine(() -> "No medium can reach " + target + " now; retaining " + notification.notifKey());
+                reachable.warnIfNoneSupported(notification.notifPayloadType());
+                return NotificationDisposition.RETAIN;
+            }
             Object payload = decodePayload(notification.notifPayload(), payloadClass.get());
             if (payload == null) {
                 return NotificationDisposition.RETAIN;
             }
-            NotificationProcessor<?> renderingProcessor =
-                    new RenderingProcessor<>(castRenderer(renderer.get()), this.sinkRegistry,
-                            this.preferences, notification.notifPayloadType(), this.logger);
-            return invoke(renderingProcessor, payload, target);
+            return new RenderingProcessor<>(castRenderer(renderer.get()), this.sinkRegistry, this.preferences,
+                    notification.notifPayloadType(), this.logger).receiveNotification(payload, reachable);
         }
 
         logger.fine(() -> "No processor or renderer for data type '" + notification.notifPayloadType()

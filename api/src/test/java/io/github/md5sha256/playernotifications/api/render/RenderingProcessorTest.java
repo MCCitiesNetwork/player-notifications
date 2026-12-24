@@ -71,10 +71,10 @@ class RenderingProcessorTest {
     }
 
     @Test
-    @DisplayName("warns when nothing is delivered and at least one medium is UNSUPPORTED")
+    @DisplayName("warns when nothing is delivered and every medium is UNSUPPORTED")
     void warnsWhenAllUnsupported() {
         NotificationSinkRegistry sinks = new NotificationSinkRegistry();
-        sinks.registerSink(new RecordingSink("chat", DeliveryResult.UNREACHABLE));
+        sinks.registerSink(new RecordingSink("chat", DeliveryResult.UNSUPPORTED));
         sinks.registerSink(new RecordingSink("discord", DeliveryResult.UNSUPPORTED));
 
         Logger logger = Logger.getLogger("test.warnsWhenAllUnsupported");
@@ -97,6 +97,76 @@ class RenderingProcessorTest {
         } finally {
             logger.removeHandler(handler);
         }
+    }
+
+    @Test
+    @DisplayName("does not warn for an offline player with no linked Discord account")
+    void noWarningForAnOfflineUnlinkedPlayer() {
+        // default-media [chat, discord-dm]: chat can still deliver on their next join.
+        NotificationSinkRegistry sinks = new NotificationSinkRegistry();
+        sinks.registerSink(new RecordingSink("chat", DeliveryResult.UNREACHABLE));
+        sinks.registerSink(new RecordingSink("discord", DeliveryResult.UNSUPPORTED));
+
+        Logger logger = Logger.getLogger("test.noWarningForAnOfflineUnlinkedPlayer");
+        logger.setUseParentHandlers(false);
+        List<LogRecord> captured = new ArrayList<>();
+        Handler handler = capturingHandler(captured);
+        logger.addHandler(handler);
+
+        try {
+            RenderingProcessor<String> processor = new RenderingProcessor<>(
+                    RENDERER, sinks, fixedPreferences("chat", "discord"), "test-type", logger);
+
+            Assertions.assertEquals(NotificationDisposition.RETAIN,
+                    processor.receiveNotification("payload", TARGET));
+
+            Assertions.assertTrue(captured.stream().noneMatch(record -> record.getLevel() == Level.WARNING));
+        } finally {
+            logger.removeHandler(handler);
+        }
+    }
+
+    @Test
+    @DisplayName("renders and attempts nothing when no medium can reach the player")
+    void rendersNothingWhenNothingIsReachable() {
+        NotificationSinkRegistry sinks = new NotificationSinkRegistry();
+        RecordingSink chat = new RecordingSink("chat", DeliveryResult.DELIVERED);
+        chat.reachability = Reachability.UNREACHABLE;
+        sinks.registerSink(chat);
+        List<String> renderedPayloads = new ArrayList<>();
+        NotificationRenderer<String> renderer = (payload, target) -> {
+            renderedPayloads.add(payload);
+            return RENDERED;
+        };
+
+        RenderingProcessor<String> processor = new RenderingProcessor<>(
+                renderer, sinks, fixedPreferences("chat"), "test-type", Logger.getLogger("test"));
+
+        Assertions.assertEquals(NotificationDisposition.RETAIN,
+                processor.receiveNotification("payload", TARGET));
+        Assertions.assertEquals(List.of(), renderedPayloads);
+        Assertions.assertEquals(List.of(), chat.received);
+    }
+
+    @Test
+    @DisplayName("a medium that answers UNSUPPORTED is not attempted again in the same pass")
+    void unsupportedDeliveryDropsTheMediumForTheNextPayload() {
+        NotificationSinkRegistry sinks = new NotificationSinkRegistry();
+        RecordingSink chat = new RecordingSink("chat", DeliveryResult.DELIVERED);
+        RecordingSink discord = new RecordingSink("discord", DeliveryResult.UNSUPPORTED);
+        sinks.registerSink(chat);
+        sinks.registerSink(discord);
+        Logger logger = Logger.getLogger("test");
+        NotificationPreferences preferences = fixedPreferences("chat", "discord");
+        RenderingProcessor<String> processor = new RenderingProcessor<>(
+                RENDERER, sinks, preferences, "test-type", logger);
+        ReachableMedia media = new ReachableMedia(TARGET, sinks, preferences, logger);
+
+        processor.receiveNotification("first", media);
+        processor.receiveNotification("second", media);
+
+        Assertions.assertEquals(2, chat.received.size());
+        Assertions.assertEquals(1, discord.received.size());
     }
 
     @Test
@@ -272,6 +342,7 @@ class RenderingProcessorTest {
         private final String mediumKey;
         private final DeliveryResult result;
         private final List<RenderableNotification> received = new ArrayList<>();
+        private Reachability reachability = Reachability.REACHABLE;
 
         private RecordingSink(String mediumKey, DeliveryResult result) {
             this.mediumKey = mediumKey;
@@ -281,6 +352,11 @@ class RenderingProcessorTest {
         @Override
         public String mediumKey() {
             return this.mediumKey;
+        }
+
+        @Override
+        public Reachability reachability(UUID target) {
+            return this.reachability;
         }
 
         @Override

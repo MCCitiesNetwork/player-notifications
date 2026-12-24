@@ -2,6 +2,7 @@ package io.github.md5sha256.playernotifications.api.render.sink;
 
 import io.github.md5sha256.playernotifications.api.render.DeliveryResult;
 import io.github.md5sha256.playernotifications.api.render.NotificationSink;
+import io.github.md5sha256.playernotifications.api.render.Reachability;
 import io.github.md5sha256.playernotifications.api.render.RenderableNotification;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
@@ -42,6 +43,11 @@ public final class DialogSink implements NotificationSink {
     @Override
     public @NotNull String mediumKey() {
         return MEDIUM_KEY;
+    }
+
+    @Override
+    public @NotNull Reachability reachability(@NotNull UUID target) {
+        return Bukkit.getPlayer(target) == null ? Reachability.UNREACHABLE : Reachability.REACHABLE;
     }
 
     @Override

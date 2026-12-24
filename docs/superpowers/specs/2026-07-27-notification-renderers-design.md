@@ -161,10 +161,11 @@ public final class RenderingProcessor<T> implements NotificationProcessor<T> {
 4. Fold: return `DELETE` if any sink returned `DELIVERED`, otherwise `RETAIN`.
 5. If at least one sink returned `DELIVERED` and another did not, log which media were dropped, so the
    partial-delivery limitation is observable: `UNREACHABLE` at `fine` (expected and transient),
-   `UNSUPPORTED` at `warning` (a standing misconfiguration an operator should fix). If **nothing** was
-   delivered and at least one sink returned `UNSUPPORTED`, log a `warning` naming those media — otherwise
-   a player whose only preferred media are permanently unsupported accumulates notifications until
-   expiry with no operator-visible signal.
+   `UNSUPPORTED` at `warning`. If **every** preferred medium is `UNSUPPORTED`, log one `warning` per
+   delivery pass naming them — otherwise a player whose only preferred media are permanently unsupported
+   accumulates notifications until expiry with no operator-visible signal. *(Revised by
+   `2026-12-22-medium-reachability-design.md`: this used to warn per notification when at least one medium
+   was unsupported, and media are now asked whether they can reach the player before anything is rendered.)*
 
 A sink throwing a `RuntimeException` is caught, logged, and treated as `UNREACHABLE`, so one broken
 sink cannot abort delivery to the others or crash the delivery loop — matching how `decodePayload`
@@ -270,7 +271,7 @@ via `:platform:paper-plugin:runServer`.
   instead is *not* a workaround: chat is not idempotent, so the player would be messaged twice.
 - **A player whose only preferred medium is permanently `UNSUPPORTED`** (prefers Discord alone, never
   links an account) accumulates notifications until `notifExpiryTime` prunes them. `RenderingProcessor`
-  logs a `warning` naming the unsupported media on every such delivery attempt, so an operator can see the
+  logs one `warning` naming the unsupported media per delivery pass, so an operator can see the
   standing misconfiguration; it does not otherwise change the outcome — the notification still accumulates
   until expiry.
 - **`RenderableNotification` is a lossy common denominator.** A three-button dialog and a chat line are

@@ -1,6 +1,7 @@
 package io.github.md5sha256.playernotifications.discord;
 
 import io.github.md5sha256.playernotifications.api.render.DeliveryResult;
+import io.github.md5sha256.playernotifications.api.render.Reachability;
 import io.github.md5sha256.playernotifications.api.render.RenderableNotification;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
 import net.kyori.adventure.text.Component;
@@ -441,5 +442,84 @@ class DiscordDmSinkTest {
         Assertions.assertTrue(sink.reenable().isPresent());
         Assertions.assertEquals(DiscordBotGuard.Phase.ACTIVE, this.guard.status().phase());
         Assertions.assertEquals(List.of(false), this.suspensionWrites);
+    }
+
+    @Test
+    void reachabilityOfALinkedPlayerHasNoSideEffects() {
+        DiscordDmBudget tight = new DiscordDmBudget(1, 1, 1, Clock.systemUTC());
+        RecordingMessenger messenger = RecordingMessenger.returning(SendOutcome.DELIVERED);
+        // One probe is available after a backoff: a check that took the permit would leave none to send with.
+        this.guard.failed(this.guard.tryAcquire().orElseThrow(), "429");
+        this.clock.advance(BOT_BACKOFF.plusSeconds(1));
+        DiscordDmSink sink = sink(linked(4242L), messenger, tight);
+
+        Assertions.assertEquals(Reachability.REACHABLE, sink.reachability(PLAYER));
+        Assertions.assertEquals(Reachability.REACHABLE, sink.reachability(PLAYER));
+        Assertions.assertEquals(0, messenger.calls);
+        Assertions.assertEquals(DmFailureState.CLEAN, this.failures.state(4242L));
+
+        Assertions.assertEquals(DeliveryResult.DELIVERED, sink.deliver(NOTIFICATION, PLAYER));
+    }
+
+    @Test
+    void reachabilityOfAnUnlinkedPlayerIsUnsupported() {
+        Assertions.assertEquals(Reachability.UNSUPPORTED, sink(new FixedProvider(Optional.empty()),
+                RecordingMessenger.returning(SendOutcome.DELIVERED)).reachability(PLAYER));
+    }
+
+    @Test
+    void reachabilityOfAPausedPlayerIsUnsupported() {
+        this.failures.put(4242L, new DmFailureState(3, true));
+
+        Assertions.assertEquals(Reachability.UNSUPPORTED, sink(linked(4242L),
+                RecordingMessenger.returning(SendOutcome.DELIVERED)).reachability(PLAYER));
+    }
+
+    @Test
+    void reachabilityWhileTheBotIsSuspendedIsUnreachableAndLooksNothingUp() {
+        this.guard = new DiscordBotGuard(BOT_BACKOFF, 2, true, this.clock);
+        CountingProvider accounts = new CountingProvider();
+
+        Assertions.assertEquals(Reachability.UNREACHABLE,
+                sink(accounts, RecordingMessenger.returning(SendOutcome.DELIVERED)).reachability(PLAYER));
+        Assertions.assertEquals(0, accounts.lookups);
+    }
+
+    @Test
+    void reachabilityWhenTheAccountLookupThrowsIsUnreachable() {
+        DiscordAccountProvider exploding = new DiscordAccountProvider() {
+            @Override
+            public String providerKey() {
+                return "exploding";
+            }
+
+            @Override
+            public Optional<Long> discordIdFor(UUID playerUuid) {
+                throw new IllegalStateException("boom");
+            }
+        };
+
+        Assertions.assertEquals(Reachability.UNREACHABLE,
+                sink(exploding, RecordingMessenger.returning(SendOutcome.DELIVERED)).reachability(PLAYER));
+    }
+
+    @Test
+    void reachabilityWhenTheFailureStoreThrowsIsUnreachable() {
+        this.failures.failNext = true;
+
+        Assertions.assertEquals(Reachability.UNREACHABLE, sink(linked(4242L),
+                RecordingMessenger.returning(SendOutcome.DELIVERED)).reachability(PLAYER));
+    }
+
+    @Test
+    void reachabilityOnTheMainThreadIsUnreachableWithoutALookup() {
+        CountingProvider accounts = new CountingProvider();
+        DiscordDmSink sink = new DiscordDmSink(accounts, FACTORY,
+                RecordingMessenger.returning(SendOutcome.DELIVERED), this.failures, roomyBudget(), FAILURE_LIMIT,
+                new DiscordDmPauseControl(accounts, this.failures, FAILURE_LIMIT, LOGGER), this.guard,
+                botControl(), this.paused::add, LOGGER, () -> true);
+
+        Assertions.assertEquals(Reachability.UNREACHABLE, sink.reachability(PLAYER));
+        Assertions.assertEquals(0, accounts.lookups);
     }
 }
